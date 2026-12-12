@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ModuleRegistry, AllCommunityModule } from 'ag-grid-community'
 import './index.css'
+import './plm/plm.css'
 import App from './App'
 
 ModuleRegistry.registerModules([AllCommunityModule])

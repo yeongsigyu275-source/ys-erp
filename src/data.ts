@@ -55,13 +55,10 @@ const RAW = [
   { code: 'RM-3009', name: '방열 패드', price: 780, unit: 'EA' },
   { code: 'RM-3010', name: '나사 M3x8', price: 12, unit: 'EA' },
 ]
-const ALL_ITEMS = [...PRODUCTS, ...SEMI, ...RAW]
 const WAREHOUSES = ['본사 1창고', '본사 2창고', '평택 물류센터', '생산라인 대기']
 const LINES = ['SMT 1라인', 'SMT 2라인', '조립 A라인', '조립 B라인', '검사라인']
 const PROCESSES = ['SMT', '조립', '납땜', '도장', '최종검사']
 const DEFECTS = ['치수불량', '외관불량', '납땜불량', '기능불량', '이물혼입', '포장불량']
-const PROJECTS = ['차세대 컨트롤러 개발', 'BMS 원가절감', '센서모듈 소형화', 'GW 5G 대응', '모터 드라이브 효율개선', '전력변환기 인증대응', '스마트팩토리 연동']
-const STAGES = ['기획', '설계', '시작품', '검증', '양산이관']
 
 const gen = (n: number, fn: (i: number) => Row) => Array.from({ length: n }, (_, i) => fn(i))
 
@@ -124,91 +121,6 @@ const sales_m: Module = {
       search: [sDate('date', '매출일자'), sSel('customer', '거래처', CUSTOMERS), sSel('dept', '부서', DEPTS), sSel('collect', '수금상태', ['수금완료', '부분수금', '미수금'])],
       chart: { groupBy: [{ field: 'customer', label: '거래처' }, { field: 'item', label: '품목' }, { field: 'dept', label: '부서' }, { field: 'collect', label: '수금상태' }], metrics: [{ field: 'total', label: '합계금액' }, { field: 'supply', label: '공급가액' }, { field: '', label: '건수' }] },
     }, sales),
-  ],
-}
-
-// =================================================================
-// 프로젝트 관리 (PLM)
-// =================================================================
-const PJ_ST = ['계획', '진행중', '지연', '완료', '보류']
-const projects = gen(28, (i) => {
-  const start = dateAgo(int(20, 300)); const prog = int(0, 100)
-  return { no: `PJ-26-${pad(i + 1, 3)}`, name: `${pick(PROJECTS)} ${i % 3 === 0 ? 'Phase2' : ''}`.trim(), type: pick(['신규개발', '개선개발', '원가절감', '고객요청']), customer: pick([...CUSTOMERS, '사내']), pm: pick(STAFF), start, end: addDays(start, int(90, 360)), stage: STAGES[Math.min(4, Math.floor(prog / 21))], progress: prog, budget: round(int(30, 900) * 1_000_000, 1_000_000), status: prog === 100 ? '완료' : pick(PJ_ST.slice(0, 3).concat(['보류'])) }
-})
-const DELIVERABLES: Record<string, string[]> = {
-  기획: ['개발계획서', '시장조사 보고서', '요구사항 정의서'],
-  설계: ['회로도', '기구 도면', '설계 검토서(DR)'],
-  시작품: ['시작품 제작 보고서', 'BOM 초안', '부품 승인원'],
-  검증: ['신뢰성 시험 보고서', 'EMC 시험 성적서', 'DVT 결과서'],
-  양산이관: ['양산 이관 체크리스트', 'PPAP 문서', '작업표준서'],
-}
-const deliverables = gen(90, (i) => {
-  const st = pick(STAGES); const pj = pick(projects)
-  return { no: `DL-${pad(i + 1, 5)}`, project: pj.no as string, projectName: pj.name as string, stage: st, doc: pick(DELIVERABLES[st]), rev: `Rev.${int(0, 4)}`, owner: pick(STAFF), due: dateAgo(int(-40, 60)), submitted: dateAgo(int(0, 60)), approval: pick(['미제출', '검토중', '승인', '반려']) }
-})
-
-const project_m: Module = {
-  id: 'project', title: '프로젝트 관리', icon: 'folder',
-  screens: [
-    screen({
-      id: 'pj', title: '과제 등록', desc: 'PLM 개발 과제를 등록하고 일정과 예산, 진행률을 관리합니다.', keyField: 'no', keyPrefix: 'PJ-26-',
-      cols: [c('no', '과제번호', 'text', { pinned: true, width: 120 }), c('name', '과제명', 'text', { width: 220 }), c('type', '과제유형', 'text', { options: ['신규개발', '개선개발', '원가절감', '고객요청'] }), c('customer', '고객사'), c('pm', 'PM', 'text', { options: STAFF }), c('start', '시작일', 'date'), c('end', '종료예정일', 'date'), c('stage', '현재단계', 'text', { options: STAGES }), c('progress', '진행률', 'percent'), c('budget', '예산', 'money', { sum: true }), c('status', '상태', 'status', { options: PJ_ST })],
-      search: [sDate('start', '시작일'), sSel('type', '과제유형', ['신규개발', '개선개발', '원가절감', '고객요청']), sSel('stage', '현재단계', STAGES), sSel('status', '상태', PJ_ST), sText('name', '과제명')],
-      chart: { groupBy: [{ field: 'stage', label: '현재단계' }, { field: 'status', label: '상태' }, { field: 'type', label: '과제유형' }, { field: 'pm', label: 'PM' }], metrics: [{ field: '', label: '과제수' }, { field: 'budget', label: '예산' }] },
-    }, projects),
-    screen({
-      id: 'deliv', title: '단계별 산출물 관리', desc: '과제 진행 단계(기획→양산이관)별 산출물의 제출과 승인을 관리합니다.', keyField: 'no', keyPrefix: 'DL-',
-      cols: [c('no', '문서번호', 'text', { pinned: true, width: 110 }), c('project', '과제번호', 'text', { width: 110 }), c('projectName', '과제명', 'text', { width: 200 }), c('stage', '단계', 'text', { options: STAGES }), c('doc', '산출물', 'text', { width: 180 }), c('rev', '리비전'), c('owner', '작성자', 'text', { options: STAFF }), c('due', '제출기한', 'date'), c('submitted', '제출일', 'date'), c('approval', '승인상태', 'status', { options: ['미제출', '검토중', '승인', '반려'] })],
-      search: [sSel('stage', '단계', STAGES), sSel('approval', '승인상태', ['미제출', '검토중', '승인', '반려']), sText('project', '과제번호'), sText('doc', '산출물명')],
-      chart: { groupBy: [{ field: 'stage', label: '단계' }, { field: 'approval', label: '승인상태' }, { field: 'owner', label: '작성자' }], metrics: [{ field: '', label: '문서수' }] },
-    }, deliverables),
-  ],
-}
-
-// =================================================================
-// 개발
-// =================================================================
-const PART_TYPES = ['완제품', '반제품', '원자재']
-const parts = ALL_ITEMS.map((it, i) => ({
-  code: it.code, name: it.name, type: it.code.startsWith('FG') ? '완제품' : it.code.startsWith('SF') ? '반제품' : '원자재', spec: pick(['Std', 'Type-A', 'Type-B', 'RoHS', 'Automotive']), unit: (it as { unit?: string }).unit ?? 'EA', price: it.price, maker: it.code.startsWith('RM') ? pick(SUPPLIERS) : '자체생산', rev: `R${int(0, 5)}`, regDate: dateAgo(int(30, 500)), owner: pick(STAFF), status: i % 9 === 0 ? '단종' : pick(['사용', '사용', '사용', '개발중']),
-}))
-const ebom: Row[] = []
-PRODUCTS.forEach((p) => {
-  let seq = 1
-  const subs = [...SEMI].sort(() => rnd() - 0.5).slice(0, 3)
-  subs.forEach((s) => {
-    ebom.push({ parent: p.code, parentName: p.name, level: 1, seq: seq++ * 10, child: s.code, childName: s.name, type: '반제품', qty: int(1, 2), unit: 'EA', rev: `R${int(0, 3)}`, status: pick(['확정', '확정', '검토중']) })
-    const raws = [...RAW].sort(() => rnd() - 0.5).slice(0, 3)
-    raws.forEach((r) => ebom.push({ parent: p.code, parentName: p.name, level: 2, seq: seq++ * 10, child: r.code, childName: r.name, type: '원자재', qty: int(1, 12), unit: r.unit, rev: `R${int(0, 3)}`, status: pick(['확정', '확정', '검토중']) }))
-  })
-})
-const ECO_ST = ['요청', '검토중', '승인', '반영완료', '반려']
-const ecos = gen(36, (i) => {
-  const it = pick(ALL_ITEMS)
-  return { no: `ECO-26-${pad(i + 1, 3)}`, date: dateAgo(int(0, 120)), part: it.code, partName: it.name, reason: pick(['원가절감', '품질개선', '고객요청', '부품단종 대체', '생산성 향상']), content: pick(['재질 변경', '치수 공차 조정', '대체 부품 적용', '회로 수정', '체결 방식 변경']), grade: pick(['A(긴급)', 'B(일반)', 'C(경미)']), requester: pick(STAFF), applyDate: dateAgo(int(-30, 60)), status: pick(ECO_ST) }
-})
-
-const dev_m: Module = {
-  id: 'dev', title: '개발', icon: 'cpu',
-  screens: [
-    screen({
-      id: 'part', title: '부품 등록', desc: '품목 마스터(완제품·반제품·원자재)를 등록하고 리비전을 관리합니다.', keyField: 'code', keyPrefix: 'RM-',
-      cols: [c('code', '품목코드', 'text', { pinned: true, width: 110 }), c('name', '품목명', 'text', { width: 200 }), c('type', '품목구분', 'text', { options: PART_TYPES }), c('spec', '규격'), c('unit', '단위', 'text', { options: ['EA', 'KG', 'M', 'SET'] }), c('price', '표준단가', 'money'), c('maker', '제조사'), c('rev', '리비전'), c('regDate', '등록일', 'date'), c('owner', '담당자', 'text', { options: STAFF }), c('status', '상태', 'status', { options: ['사용', '개발중', '단종'] })],
-      search: [sSel('type', '품목구분', PART_TYPES), sSel('status', '상태', ['사용', '개발중', '단종']), sText('code', '품목코드'), sText('name', '품목명')],
-      chart: { groupBy: [{ field: 'type', label: '품목구분' }, { field: 'status', label: '상태' }, { field: 'maker', label: '제조사' }], metrics: [{ field: '', label: '품목수' }, { field: 'price', label: '표준단가 합' }] },
-    }, parts),
-    screen({
-      id: 'ebom', title: 'e-BOM 구성', desc: '설계 기준의 제품 구성(Engineering BOM)을 레벨별로 관리합니다.', keyField: 'child', keyPrefix: '',
-      cols: [c('parent', '모품목코드', 'text', { pinned: true, width: 110 }), c('parentName', '모품목명', 'text', { width: 190 }), c('level', '레벨', 'number', { width: 80 }), c('seq', '순번', 'number', { width: 80 }), c('child', '자품목코드', 'text', { width: 110 }), c('childName', '자품목명', 'text', { width: 180 }), c('type', '구분', 'text', { options: ['반제품', '원자재'] }), c('qty', '소요량', 'number'), c('unit', '단위'), c('rev', '리비전'), c('status', '상태', 'status', { options: ['확정', '검토중'] })],
-      search: [sSel('parentName', '모품목', PRODUCTS.map((p) => p.name)), sSel('type', '구분', ['반제품', '원자재']), sText('childName', '자품목명')],
-      chart: { groupBy: [{ field: 'parentName', label: '모품목' }, { field: 'type', label: '구분' }, { field: 'status', label: '상태' }], metrics: [{ field: '', label: '구성 부품수' }, { field: 'qty', label: '소요량 합' }] },
-    }, ebom),
-    screen({
-      id: 'eco', title: '설계변경', desc: '설계변경(ECO) 요청부터 승인, 생산 반영까지의 이력을 관리합니다.', keyField: 'no', keyPrefix: 'ECO-26-',
-      cols: [c('no', 'ECO번호', 'text', { pinned: true, width: 120 }), c('date', '요청일', 'date'), c('part', '품목코드', 'text', { width: 110 }), c('partName', '품목명', 'text', { width: 180 }), c('reason', '변경사유', 'text', { options: ['원가절감', '품질개선', '고객요청', '부품단종 대체', '생산성 향상'] }), c('content', '변경내용', 'text', { width: 150 }), c('grade', '등급', 'text', { options: ['A(긴급)', 'B(일반)', 'C(경미)'] }), c('requester', '요청자', 'text', { options: STAFF }), c('applyDate', '적용예정일', 'date'), c('status', '상태', 'status', { options: ECO_ST })],
-      search: [sDate('date', '요청일'), sSel('reason', '변경사유', ['원가절감', '품질개선', '고객요청', '부품단종 대체', '생산성 향상']), sSel('status', '상태', ECO_ST), sText('partName', '품목명')],
-      chart: { groupBy: [{ field: 'status', label: '상태' }, { field: 'reason', label: '변경사유' }, { field: 'grade', label: '등급' }], metrics: [{ field: '', label: '건수' }] },
-    }, ecos),
   ],
 }
 
@@ -380,4 +292,4 @@ const qc_m: Module = {
   ],
 }
 
-export const MODULES: Module[] = [sales_m, project_m, dev_m, purchase_m, stock_m, prod_m, qc_m]
+export const GENERIC = { sales_m, purchase_m, stock_m, prod_m, qc_m }
