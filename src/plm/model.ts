@@ -45,7 +45,7 @@ export interface Approval { no: string; kind: ApprovalKind; title: string; draft
 export interface Ecr { no: string; date: string; requester: string; dept: string; projectNo: string; unitCode: string; partNo: string; reason: string; content: string; status: '접수' | '검토중' | 'ECO전환' | '반려' }
 export type EcoPolicy = '구매BOM 자동 반영' | '발주 변경 요청' | '발주 취소 요청' | '재작업' | '타 프로젝트 전용' | '폐기' | '해당 없음'
 export interface EcoItem { partNo: string; name: string; change: '수정' | '추가' | '삭제'; before: string; after: string; newRev: string; policy: EcoPolicy }
-export interface Eco { no: string; date: string; ecrNos: string[]; title: string; projectNo: string; unitCode: string; author: string; reason: string; applyPoint: '즉시' | '다음 호기부터' | '재고 소진 후'; items: EcoItem[]; status: '작성중' | '결재중' | '승인' | '반려'; approvalNo?: string }
+export interface Eco { no: string; date: string; ecrNos: string[]; title: string; projectNo: string; unitCode: string; author: string; reason: string; applyPoint: '즉시' | '다음 호기부터' | '재고 소진 후'; items: EcoItem[]; status: '작성중' | '결재중' | '승인' | '반려'; approvalNo?: string; fromDraft?: boolean }
 export interface EcnRecipient { target: string; kind: '부서' | '협력사'; state: '미확인' | '확인'; at?: string }
 export interface Ecn { no: string; ecoNo: string; date: string; title: string; recipients: EcnRecipient[] }
 export interface Supplier { name: string; kind: string; manager: string; tel: string; email: string; terms: string }

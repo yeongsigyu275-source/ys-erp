@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import readXlsxFile from 'read-excel-file/browser'
 import { Icon } from '../Icon'
-import { ME, fmt, lineId, unitKey, unitQty, type BomLine } from './model'
+import { DESIGNERS, ME, TODAY, dateAdd, fmt, lineId, unitKey, unitQty, type BomLine, type EcoItem } from './model'
 import ProjectTree, { type Sel } from './ProjectTree'
 import { SHEET_COLS, TEMPLATE_CSV, autoNumber, emptyRow, isEmpty, lineToRow, normalize, parseCsv, parseTsv, tableToRows, validate, PROCS, type SheetKey, type SheetRow } from './sheet'
 import { latestDrawings, usePlm } from './store'
-import { Badge, DrawIcons, Modal, PageHead } from './ui'
+import { DrawingMatcher } from './Drawings'
+import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
 
 const download = (name: string, text: string, type = 'text/csv;charset=utf-8') => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click()
@@ -57,28 +58,62 @@ export function BomTreeTable({ projectNo, unitCode }: { projectNo: string; unitC
   )
 }
 
+/** 개정 작업본과 현재 BOM 차이 → ECO 대상 품목 */
+const diffItems = (before: BomLine[], after: BomLine[]): EcoItem[] => {
+  const k = (l: BomLine) => `${l.parent}|${l.partNo}`
+  const mb = new Map(before.map((l) => [k(l), l])); const ma = new Map(after.map((l) => [k(l), l]))
+  const bump = (r: string) => (r === '-' || !r ? '-' : String.fromCharCode(r.charCodeAt(0) + 1))
+  const LBL: Record<string, string> = { qty: '수량', name: '품명', spec: '규격', material: '재질', surface: '표면처리', proc: '조달', maker: '메이커' }
+  const out: EcoItem[] = []
+  after.forEach((l) => {
+    const o = mb.get(k(l))
+    if (!o) return out.push({ partNo: l.partNo, name: l.name, change: '추가', before: '', after: `${l.name} ${l.spec || l.material} ×${l.qty}`, newRev: l.rev, policy: '구매BOM 자동 반영' })
+    const ch = (Object.keys(LBL) as (keyof BomLine)[]).filter((f) => String(o[f]) !== String(l[f]))
+    if (ch.length) out.push({ partNo: l.partNo, name: l.name, change: '수정', before: ch.map((f) => `${LBL[f]} ${o[f]}`).join(', '), after: ch.map((f) => `${LBL[f]} ${l[f]}`).join(', '), newRev: l.proc === '가공' || l.proc === '조립' ? (l.rev !== o.rev ? l.rev : bump(o.rev)) : l.rev, policy: '구매BOM 자동 반영' })
+  })
+  before.forEach((l) => { if (!ma.has(k(l))) out.push({ partNo: l.partNo, name: l.name, change: '삭제', before: `${l.name} ×${l.qty}`, after: '', newRev: l.rev, policy: '해당 없음' }) })
+  return out
+}
+
 export default function BomEditor() {
-  const { s, focus, go, saveUnitBom, submit, toast } = usePlm()
+  const { s, focus, go, saveUnitBom, saveRevision, submit, toast } = usePlm()
   const [sel, setSel] = useState<Sel>({ projectNo: '1248', unitCode: '05' })
   useEffect(() => { const f = focus.bom; if (f) { const [p, u] = f.split('-'); setSel({ projectNo: p, unitCode: u }) } }, [focus.bom])
   const unit = s.units.find((u) => u.projectNo === sel.projectNo && u.code === sel.unitCode)
   const project = s.projects.find((p) => p.no === sel.projectNo)!
-  const editable = unit?.state === '작업중'
+  const key = unit ? unitKey(sel.projectNo, unit.code) : ''
+  const draft = key ? s.drafts[key] : undefined
+  const draftEco = unit ? s.ecos.find((e) => e.fromDraft && e.projectNo === sel.projectNo && e.unitCode === unit.code && e.status !== '승인') : undefined
+  const canEdit = unit?.state === '작업중' || (unit?.state === '배포' && draftEco?.status !== '결재중')
+  const revising = unit?.state === '배포'
+  const [editing, setEditing] = useState(false)
   const [tab, setTab] = useState<'tree' | 'sheet'>('tree')
   const [rows, setRows] = useState<SheetRow[]>([])
   const [dirty, setDirty] = useState(false)
   const [showRelease, setShowRelease] = useState(false)
+  const [showNew, setShowNew] = useState(false)
+  const [pendingRows, setPendingRows] = useState<SheetRow[] | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const editable = editing && canEdit
 
-  const loadRows = () => {
-    const lines = s.bom.filter((l) => l.projectNo === sel.projectNo && l.unitCode === sel.unitCode)
+  const currentLines = (useDraft = true) => (useDraft && draft) ? draft : s.bom.filter((l) => l.projectNo === sel.projectNo && l.unitCode === sel.unitCode)
+  const loadRows = (useDraft = true) => {
+    const lines = currentLines(useDraft)
     const ordered: BomLine[] = []
     lines.filter((l) => l.level === 3).forEach((a) => { ordered.push(a); ordered.push(...lines.filter((c) => c.level === 4 && c.parent === a.partNo)) })
     setRows([...ordered.map(lineToRow), ...Array.from({ length: 8 }, emptyRow)])
     setDirty(false)
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { loadRows(); setTab(unit?.state === '작업중' ? 'sheet' : 'tree') }, [sel.projectNo, sel.unitCode])
+  useEffect(() => {
+    loadRows()
+    const empty = unit?.state === '작업중' && !s.bom.some((l) => l.projectNo === sel.projectNo && l.unitCode === sel.unitCode)
+    setEditing(empty); setTab(empty ? 'sheet' : 'tree')
+  }, [sel.projectNo, sel.unitCode])
+  useEffect(() => {
+    if (!pendingRows) return
+    setRows([...pendingRows, ...Array.from({ length: 5 }, emptyRow)]); setDirty(true); setEditing(true); setTab('sheet'); setPendingRows(null)
+  }, [pendingRows, sel.unitCode])
 
   const otherParts = useMemo(() => {
     const m = new Map<string, string>()
@@ -89,6 +124,8 @@ export default function BomEditor() {
   const filled = rows.filter((r) => !isEmpty(r))
   const errCount = Object.keys(errors).length
 
+  const startEdit = () => { loadRows(); setEditing(true); setTab('sheet') }
+  const cancelEdit = () => { loadRows(); setEditing(false); setTab('tree') }
   const setCell = (i: number, k: SheetKey, v: string) => { setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r))); setDirty(true) }
   const onPaste = (e: ClipboardEvent<HTMLElement>, i: number, c: number) => {
     const text = e.clipboardData.getData('text/plain')
@@ -119,7 +156,7 @@ export default function BomEditor() {
     try {
       const table: unknown[][] = /\.csv$/i.test(f.name) ? parseCsv(await f.text()) : ((await readXlsxFile(f))[0]?.data ?? []) as unknown[][]
       const parsed = tableToRows(table)
-      setRows([...parsed, ...Array.from({ length: 5 }, emptyRow)]); setDirty(true); setTab('sheet')
+      setRows([...parsed, ...Array.from({ length: 5 }, emptyRow)]); setDirty(true); setEditing(true); setTab('sheet')
       toast(`${f.name}에서 ${parsed.length}행을 읽었습니다. 검사 결과를 확인하고 저장하세요.`)
     } catch { toast('파일을 읽지 못했습니다. .xlsx 또는 .csv 양식을 확인하세요.') }
   }
@@ -127,34 +164,38 @@ export default function BomEditor() {
     if (!unit) return
     if (errCount) return toast(`오류 ${errCount}행을 먼저 고쳐 주세요.`)
     const old = s.bom.filter((l) => l.projectNo === sel.projectNo && l.unitCode === unit.code)
-    let parent = ''
-    const lines: BomLine[] = filled.map((r) => {
-      const level = Number(r.level) as 3 | 4
-      if (level === 3) parent = r.partNo
-      const prev = old.find((o) => o.partNo === r.partNo) ?? s.bom.find((o) => o.partNo === r.partNo)
-      const price = s.prices.find((p) => p.partNo === r.partNo)
-      return {
-        id: old.find((o) => o.partNo === r.partNo)?.id ?? lineId(), projectNo: sel.projectNo, unitCode: unit.code, level, parent: level === 3 ? unit.code : parent,
-        partNo: r.partNo, name: r.name, spec: r.spec, material: r.material || '-', surface: r.surface || '-', qty: Number(r.qty), uom: r.uom || 'EA', proc: r.proc as BomLine['proc'], maker: r.maker, rev: r.rev || '-', note: r.note,
-        supplier: prev?.supplier ?? price?.supplier ?? '', price: prev?.price ?? price?.price ?? 0, supplyType: prev?.supplyType ?? (r.proc === '소재' ? '사급' : '자급'),
-      }
-    })
+    const lines = rowsToLines(rows, sel.projectNo, unit.code, s.bom, s.prices)
+    if (revising) {
+      const items = diffItems(old, lines)
+      if (!items.length) { toast('현재 배포본과 달라진 내용이 없습니다.'); return }
+      const eco = saveRevision(sel.projectNo, unit.code, lines, items)
+      setDirty(false); setEditing(false); setTab('tree')
+      toast(`개정 내용 ${items.length}건으로 ${eco} 초안을 만들었습니다. ECO 결재가 승인되면 V${unit.version + 1}로 반영됩니다.`)
+      go('eco', eco)
+      return
+    }
     saveUnitBom(sel.projectNo, unit.code, lines)
-    setDirty(false)
+    setDirty(false); setEditing(false); setTab('tree')
     toast(`${unit.name} BOM ${lines.length}행을 저장했습니다.`)
   }
 
   return (
     <div className="screen">
-      <PageHead crumb="설계·개발" title="BOM 등록" desc="프로젝트(1) → Unit(2) → Assy(3) → 부품(4) 트리로 BOM을 만듭니다. 엑셀 업로드 또는 엑셀에서 복사해 그리드에 붙여넣기 할 수 있고, 저장 전에 품번 규칙·중복·필수값을 검사합니다.">
-        <button className="btn" onClick={() => download('BOM_등록양식.csv', TEMPLATE_CSV)}><Icon name="download" />양식 다운로드</button>
-        <button className="btn" disabled={!editable} onClick={() => fileRef.current?.click()}><Icon name="upload" />엑셀 업로드</button>
+      <PageHead crumb="설계·개발" title="BOM 등록" desc="프로젝트(1) → Unit(2) → Assy(3) → 부품(4) 트리로 BOM을 만듭니다. 새 수주는 'BOM 신규 등록'으로 프로젝트와 Unit을 만들고, 'BOM 수정'으로 엑셀형 그리드를 열어 붙여넣기·엑셀 업로드로 고칩니다. 배포된 BOM을 수정하면 ECO 초안이 자동으로 만들어집니다.">
+        <button className="btn primary" onClick={() => setShowNew(true)}><Icon name="plus" />BOM 신규 등록</button>
+        {!editing ? (
+          <button className="btn" disabled={!unit || !canEdit} title={!unit ? 'Unit을 선택하세요' : !canEdit ? '결재 진행 중에는 수정할 수 없습니다' : ''} onClick={startEdit}><Icon name="edit" />BOM 수정</button>
+        ) : (<>
+          <button className="btn" onClick={() => fileRef.current?.click()}><Icon name="upload" />엑셀 업로드</button>
+          <button className="btn primary" disabled={!dirty} onClick={save}><Icon name="save" />{revising ? '개정 저장 (ECO 생성)' : '저장'}</button>
+          <button className="btn" onClick={cancelEdit}>취소</button>
+        </>)}
+        <button className="btn" onClick={() => download('BOM_등록양식.csv', TEMPLATE_CSV)}><Icon name="download" />양식</button>
         <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = '' }} />
-        <button className="btn primary" disabled={!editable || !dirty} onClick={save}><Icon name="save" />저장</button>
-        <button className="btn" disabled={!editable || dirty || !filled.length} onClick={() => setShowRelease(true)}><Icon name="send" />배포 요청</button>
+        {!editing && unit?.state === '작업중' && <button className="btn" disabled={!filled.length} onClick={() => setShowRelease(true)}><Icon name="send" />배포 요청</button>}
       </PageHead>
       <div className="split">
-        <ProjectTree sel={sel} onSel={setSel} />
+        <ProjectTree sel={sel} onSel={(x) => { if (editing && dirty && !window.confirm?.('저장하지 않은 수정 내용이 있습니다. 이동할까요?')) return; setSel(x) }} />
         <div className="content-card">
           {!unit ? (<>
             <div className="card-head"><b>{project.no} {project.name}</b><span className="muted">{project.customer} · {project.equipment} · 수주 {project.qty}대 · 납기 {project.due}</span></div>
@@ -162,25 +203,26 @@ export default function BomEditor() {
           </>) : (<>
             <div className="card-head">
               <b>{project.no}-{unit.code} {unit.name}</b><Badge v={unit.state} /><span className="muted">V{unit.version} · 설계 {unit.designer} · 수주 {project.qty}대</span>
+              {editing && <Badge v={revising ? `개정 편집 중 → V${unit.version + 1}` : '수정 중'} t="amber" />}
               <div className="view-tabs inline">
                 <button className={tab === 'tree' ? 'on' : ''} onClick={() => setTab('tree')}><Icon name="tree" />BOM 트리</button>
-                <button className={tab === 'sheet' ? 'on' : ''} onClick={() => setTab('sheet')}><Icon name="table" />엑셀형 편집</button>
+                <button className={tab === 'sheet' ? 'on' : ''} onClick={() => setTab('sheet')}><Icon name="table" />엑셀형 그리드</button>
               </div>
             </div>
-            {!editable && (
-              <div className={`banner ${unit.state === '배포' ? 'info' : 'warn'}`}>
-                {unit.state === '배포' ? <>배포된 BOM은 직접 고칠 수 없습니다. 설계변경(ECR → ECO)으로 개정하면 V{unit.version + 1}로 올라갑니다.</> : unit.state === '검토중' ? <>배포 결재가 진행 중이라 잠겨 있습니다.</> : <>ECO 결재 중이라 잠겨 있습니다.</>}
-                {unit.state === '배포' && <button className="btn sm" onClick={() => go('ecr', unitKey(unit.projectNo, unit.code))}>ECR 요청</button>}
-              </div>
-            )}
+            {editing && revising && <div className="banner warn">배포된 BOM(V{unit.version})의 개정본을 편집하고 있습니다. 저장하면 바뀐 줄로 ECO 초안이 만들어지고, ECO 결재가 승인되어야 V{unit.version + 1}로 반영됩니다. 그 전까지 구매는 V{unit.version} 기준으로 진행됩니다.</div>}
+            {!editing && draft && draftEco && <div className="banner info">개정 작업본이 있습니다 ({draftEco.no} {draftEco.status}). 아래 트리는 현재 배포본 V{unit.version}입니다. <button className="btn sm" onClick={() => go('eco', draftEco.no)}>ECO 보기</button></div>}
+            {!editing && !canEdit && <div className="banner warn">{unit.state === '검토중' ? '배포 결재가 진행 중이라 수정할 수 없습니다.' : 'ECO 결재가 진행 중이라 수정할 수 없습니다.'}</div>}
+            {!editing && !filled.length && unit.state === '작업중' && <div className="banner info">아직 BOM이 없습니다. <button className="btn sm primary" onClick={startEdit}>BOM 입력 시작</button></div>}
             {tab === 'tree' ? <BomTreeTable projectNo={project.no} unitCode={unit.code} /> : (
               <>
                 <div className="sheet-bar">
-                  <span>엑셀에서 범위를 복사한 뒤 시작할 칸을 클릭하고 <kbd>Ctrl</kbd>+<kbd>V</kbd>. 레벨 3 = Assy/부품, 레벨 4 = Assy 아래 부품.</span>
+                  {editable ? <span>엑셀에서 범위를 복사한 뒤 시작할 칸을 클릭하고 <kbd>Ctrl</kbd>+<kbd>V</kbd>. 레벨 3 = Assy/부품, 레벨 4 = Assy 아래 부품.</span> : <span className="muted">읽기 전용입니다. 'BOM 수정'을 누르면 편집할 수 있습니다.</span>}
                   <span className="grow" />
-                  <button className="btn sm" disabled={!editable} onClick={() => { setRows((r) => autoNumber(r, sel.projectNo, unit.code)); setDirty(true) }}>빈 품번 자동채번</button>
-                  <button className="btn sm" disabled={!editable} onClick={() => { setRows((r) => [...r, ...Array.from({ length: 10 }, emptyRow)]) }}>행 10개 추가</button>
-                  <button className="btn sm" disabled={!editable} onClick={loadRows}>되돌리기</button>
+                  {editable && <>
+                    <button className="btn sm" onClick={() => { setRows((r) => autoNumber(r, sel.projectNo, unit.code)); setDirty(true) }}>빈 품번 자동채번</button>
+                    <button className="btn sm" onClick={() => { setRows((r) => [...r, ...Array.from({ length: 10 }, emptyRow)]) }}>행 10개 추가</button>
+                    <button className="btn sm" onClick={() => loadRows(false)}>배포본으로 되돌리기</button>
+                  </>}
                   <span className={`pill ${errCount ? 'red' : 'green'}`}>{filled.length}행 · 오류 {errCount}</span>
                 </div>
                 <div className="tbl-wrap">
@@ -209,7 +251,7 @@ export default function BomEditor() {
                     </tbody>
                   </table>
                 </div>
-                {errCount > 0 && (
+                {errCount > 0 && editable && (
                   <div className="err-list">
                     {Object.entries(errors).slice(0, 6).map(([i, e]) => <div key={i}><b>{Number(i) + 1}행</b> {Object.values(e).join(' · ')}</div>)}
                     {errCount > 6 && <div className="muted">외 {errCount - 6}행</div>}
@@ -224,7 +266,193 @@ export default function BomEditor() {
         const no = submit({ kind: 'BOM배포', title: `[${sel.projectNo}] ${unit.name} BOM V${s.history[unitKey(sel.projectNo, unit.code)]?.length ?? 0} 배포 요청`, refs: [unitKey(sel.projectNo, unit.code)], line, opinion })
         setShowRelease(false); toast(`배포 결재 ${no}를 상신했습니다. 결재함에서 확인하세요.`)
       }} />}
+      {showNew && <NewBomModal onClose={() => setShowNew(false)} onDone={(p, u, r) => { setShowNew(false); setSel({ projectNo: p, unitCode: u }); if (r) setPendingRows(r) }} />}
     </div>
+  )
+}
+
+/** 시트 행 → BOM 줄 (기존 줄의 구매 정보 유지, 단가 마스터로 채움) */
+const rowsToLines = (rows: SheetRow[], projectNo: string, unitCode: string, all: BomLine[], prices: { partNo: string; supplier: string; price: number }[]): BomLine[] => {
+  const old = all.filter((l) => l.projectNo === projectNo && l.unitCode === unitCode)
+  let parent = ''
+  return rows.filter((r) => !isEmpty(r)).map((r) => {
+    const level = Number(r.level) as 3 | 4
+    if (level === 3) parent = r.partNo
+    const prev = old.find((o) => o.partNo === r.partNo) ?? all.find((o) => o.partNo === r.partNo)
+    const price = prices.find((p) => p.partNo === r.partNo)
+    return {
+      id: old.find((o) => o.partNo === r.partNo)?.id ?? lineId(), projectNo, unitCode, level, parent: level === 3 ? unitCode : parent,
+      partNo: r.partNo, name: r.name, spec: r.spec, material: r.material || '-', surface: r.surface || '-', qty: Number(r.qty), uom: r.uom || 'EA', proc: r.proc as BomLine['proc'], maker: r.maker, rev: r.rev || '-', note: r.note,
+      supplier: prev?.supplier ?? price?.supplier ?? '', price: prev?.price ?? price?.price ?? 0, supplyType: prev?.supplyType ?? (r.proc === '소재' ? '사급' : '자급'), eco: prev?.eco,
+    }
+  })
+}
+
+/** 데모용: 엑셀에서 읽은 것과 같은 모양의 BOM 시트 */
+const sampleSheet = (unitName: string): SheetRow[] => {
+  const nm = unitName.replace(/\s*Unit$/i, '').toUpperCase() || 'MAIN'
+  const r = (level: string, name: string, proc: string, qty: string, extra: Partial<SheetRow> = {}): SheetRow => ({ ...emptyRow(), level, name, proc, qty, maker: proc === '가공' ? '자체설계' : proc === '조립' ? '자체' : extra.maker ?? '', uom: proc === '조립' ? 'SET' : 'EA', rev: proc === '구매' ? '-' : 'A', ...extra })
+  return [
+    r('3', `${nm} ASSY-1`, '조립', '1'),
+    r('4', 'BASE PLATE', '가공', '1', { material: 'SS400', surface: '흑색 산화' }),
+    r('4', 'SIDE FRAME', '가공', '2', { material: 'AL6061', surface: '아노다이징(흑)' }),
+    r('4', 'BRACKET', '가공', '4', { material: 'SUS304' }),
+    r('4', 'LM 가이드', '구매', '2', { partNo: 'MIS-SSEBZ15-300', spec: 'SSEBZ15-300', maker: 'MISUMI' }),
+    r('4', '실린더', '구매', '1', { partNo: 'SMC-CDQ2B20-30DZ', spec: 'CDQ2B20-30DZ', maker: 'SMC' }),
+    r('3', `${nm} ASSY-2`, '조립', '1'),
+    r('4', 'SHAFT', '가공', '2', { material: 'S45C', surface: '경질 크롬' }),
+    r('4', 'HOLDER', '가공', '2', { material: 'MC나일론' }),
+    r('4', '베어링', '구매', '4', { partNo: 'NSK-6202ZZ', spec: '6202ZZ', maker: 'NSK' }),
+  ]
+}
+
+type UnitUpload = { rows: SheetRow[]; errors: number; file: string; saved: boolean }
+
+/** BOM 신규 등록 마법사: ① 프로젝트·Unit → ② 엑셀 BOM 일괄 업로드 → ③ 도면(DWG) 일괄 업로드·품번 매칭 */
+function NewBomModal({ onClose, onDone }: { onClose: () => void; onDone: (projectNo: string, unitCode: string, rows?: SheetRow[]) => void }) {
+  const { s, addProject, addUnit, saveUnitBom, toast } = usePlm()
+  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [mode, setMode] = useState<'new' | 'exist'>('new')
+  const nextNo = String(Math.max(...s.projects.map((p) => Number(p.no))) + 1)
+  const [p, setP] = useState({ no: nextNo, name: '', customer: '', equipment: '', qty: 1, due: dateAdd(TODAY, 120), pm: ME })
+  const [exist, setExist] = useState(s.projects[0].no)
+  const [units, setUnits] = useState([{ name: '프레임 Unit', designer: DESIGNERS[0], copy: '' }, { name: '', designer: DESIGNERS[1], copy: '' }, { name: '', designer: DESIGNERS[2], copy: '' }])
+  const [created, setCreated] = useState<{ projectNo: string; codes: string[] } | null>(null)
+  const [uploads, setUploads] = useState<Record<string, UnitUpload>>({})
+  const [drawCount, setDrawCount] = useState(0)
+  const fileRefs = useRef<Record<string, HTMLInputElement | null>>({})
+  const valid = units.filter((u) => u.name.trim())
+  const dup = mode === 'new' && s.projects.some((x) => x.no === p.no)
+  const ok = valid.length > 0 && (mode === 'exist' || (/^\d{4}$/.test(p.no) && !dup && p.name && p.customer && p.qty > 0))
+  const setU = (i: number, patch: Partial<(typeof units)[number]>) => setUnits((us) => us.map((u, j) => (j === i ? { ...u, ...patch } : u)))
+  const target = created?.projectNo ?? (mode === 'new' ? p.no : exist)
+  const newUnits = created ? s.units.filter((u) => u.projectNo === created.projectNo && created.codes.includes(u.code)) : []
+
+  const create = () => {
+    const startCount = s.units.filter((u) => u.projectNo === target).length
+    if (mode === 'new') addProject({ ...p, status: '설계중', orderDate: TODAY }, valid.map((u) => ({ name: u.name, designer: u.designer, copy: u.copy || undefined })))
+    else valid.forEach((u) => addUnit(target, u.name, u.designer, u.copy || undefined))
+    setCreated({ projectNo: target, codes: valid.map((_, i) => String(startCount + i + 1).padStart(2, '0')) })
+    toast(mode === 'new' ? `프로젝트 ${target}와 Unit ${valid.length}개를 만들었습니다.` : `${target}에 Unit ${valid.length}개를 추가했습니다.`)
+    setStep(2)
+  }
+  const ingest = (code: string, unitName: string, table: unknown[][] | null, file: string) => {
+    const parsed = table ? tableToRows(table) : sampleSheet(unitName)
+    const rows = autoNumber(parsed, target, code)
+    const other = new Map<string, string>()
+    s.bom.forEach((l) => { if ((l.proc === '가공' || l.proc === '조립') && !(l.projectNo === target && l.unitCode === code)) other.set(l.partNo, `${l.projectNo}-${l.unitCode} Unit`) })
+    const errors = Object.keys(validate(rows, target, code, other)).length
+    const saved = errors === 0 && rows.length > 0
+    if (saved) saveUnitBom(target, code, rowsToLines(rows, target, code, s.bom, s.prices))
+    setUploads((u) => ({ ...u, [code]: { rows, errors, file, saved } }))
+    toast(saved ? `${unitName}: ${rows.length}행을 등록했습니다.` : `${unitName}: 오류 ${errors}행이 있습니다. 그리드에서 고쳐 주세요.`)
+  }
+  const onFile = async (code: string, unitName: string, f: File) => {
+    try {
+      const table: unknown[][] = /\.csv$/i.test(f.name) ? parseCsv(await f.text()) : ((await readXlsxFile(f))[0]?.data ?? []) as unknown[][]
+      ingest(code, unitName, table, f.name)
+    } catch { toast('파일을 읽지 못했습니다. .xlsx 또는 .csv 양식을 확인하세요.') }
+  }
+  const lineCount = (code: string) => s.bom.filter((l) => l.projectNo === target && l.unitCode === code).length
+  const drawStat = () => {
+    const need = s.bom.filter((l) => l.projectNo === target && created?.codes.includes(l.unitCode) && (l.proc === '가공' || l.proc === '조립'))
+    return { need: need.length, has: need.filter((l) => latestDrawings(s.drawings, l.partNo).files.length).length }
+  }
+  const firstCode = created?.codes[0] ?? '01'
+  const finish = () => { onDone(target, firstCode) }
+
+  const foot = step === 1
+    ? <><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={!ok} onClick={create}>다음: 엑셀 BOM 업로드 →</button></>
+    : step === 2
+      ? <><button className="btn" onClick={finish}>여기서 마치기</button><button className="btn primary" disabled={!newUnits.some((u) => lineCount(u.code))} onClick={() => setStep(3)}>다음: 도면 일괄 업로드 →</button></>
+      : <><button className="btn" onClick={() => setStep(2)}>← 이전</button><button className="btn primary" onClick={finish}><Icon name="check" />완료하고 BOM 보기</button></>
+
+  return (
+    <Modal title="BOM 신규 등록" wide onClose={onClose} foot={foot}>
+      <div className="wizard-steps">
+        {['프로젝트·Unit', '엑셀 BOM 일괄 업로드', '도면(DWG) 일괄 업로드'].map((t, i) => <div key={t} className={`ws ${step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''}`}><i>{step > i + 1 ? '✓' : i + 1}</i>{t}</div>)}
+      </div>
+
+      {step === 1 && (<>
+        <div className="seg big">
+          <button type="button" className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>신규 수주 프로젝트<small>프로젝트(1단계)부터 새로 등록</small></button>
+          <button type="button" className={mode === 'exist' ? 'on' : ''} onClick={() => setMode('exist')}>기존 프로젝트에 Unit 추가<small>이미 등록된 프로젝트에 BOM 추가</small></button>
+        </div>
+        {mode === 'new' ? (
+          <div className="form-grid mt">
+            <Field label="프로젝트번호 (4자리)"><input value={p.no} onChange={(e) => setP({ ...p, no: e.target.value.replace(/\D/g, '').slice(0, 4) })} />{dup && <em className="err-text">이미 있는 번호</em>}</Field>
+            <Field label="프로젝트명" wide><input value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="예: 파우치 실링 설비" /></Field>
+            <Field label="고객사"><input value={p.customer} onChange={(e) => setP({ ...p, customer: e.target.value })} /></Field>
+            <Field label="설비명"><input value={p.equipment} onChange={(e) => setP({ ...p, equipment: e.target.value })} placeholder={`예: PS-${p.no} 실링기`} /></Field>
+            <Field label="수주 대수"><input type="number" min={1} value={p.qty} onChange={(e) => setP({ ...p, qty: Number(e.target.value) })} /></Field>
+            <Field label="납기"><input type="date" value={p.due} onChange={(e) => setP({ ...p, due: e.target.value })} /></Field>
+            <Field label="PM"><select value={p.pm} onChange={(e) => setP({ ...p, pm: e.target.value })}>{[ME, ...DESIGNERS].map((d) => <option key={d}>{d}</option>)}</select></Field>
+          </div>
+        ) : (
+          <div className="form-grid mt"><Field label="프로젝트" wide><select value={exist} onChange={(e) => setExist(e.target.value)}>{s.projects.map((x) => <option key={x.no} value={x.no}>{x.no} {x.name}</option>)}</select></Field></div>
+        )}
+        <div className="form-label">Unit 구성 (2단계) · 가공품 품번은 {target}-Unit번호·Assy·순번으로 매겨집니다</div>
+        <table className="tbl">
+          <thead><tr><th className="c">Unit</th><th>Unit명</th><th>설계 담당</th><th>템플릿 복사 (선택)</th><th /></tr></thead>
+          <tbody>{units.map((u, i) => (
+            <tr key={i}>
+              <td className="c muted">{String(s.units.filter((x) => x.projectNo === target).length + units.slice(0, i).filter((x) => x.name.trim()).length + 1).padStart(2, '0')}</td>
+              <td><input className="cell-in" style={{ width: '100%' }} value={u.name} onChange={(e) => setU(i, { name: e.target.value })} placeholder="예: 공급 Unit" /></td>
+              <td><select className="cell-in" value={u.designer} onChange={(e) => setU(i, { designer: e.target.value })}>{DESIGNERS.map((d) => <option key={d}>{d}</option>)}</select></td>
+              <td><select className="cell-in" value={u.copy} onChange={(e) => setU(i, { copy: e.target.value })}><option value="">빈 BOM (엑셀 업로드)</option>{s.units.map((x) => <option key={unitKey(x.projectNo, x.code)} value={unitKey(x.projectNo, x.code)}>{unitKey(x.projectNo, x.code)} {x.name}</option>)}</select></td>
+              <td><button className="icon-btn sm" onClick={() => setUnits((us) => us.filter((_, j) => j !== i))}><Icon name="x" size={13} /></button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <button className="btn sm mt" onClick={() => setUnits((us) => [...us, { name: '', designer: DESIGNERS[0], copy: '' }])}><Icon name="plus" />Unit 추가</button>
+      </>)}
+
+      {step === 2 && (<>
+        <p className="muted">Unit마다 엑셀(.xlsx) 또는 CSV BOM 파일을 올리세요. 첫 줄 머리글(레벨·품번·품명·규격·재질·수량·조달구분·메이커…)로 열을 맞추고, 빈 가공품 품번은 자동채번한 뒤 검사합니다. 오류가 없으면 바로 등록됩니다. <a className="link" onClick={() => download('BOM_등록양식.csv', TEMPLATE_CSV)}>양식 내려받기</a></p>
+        <table className="tbl">
+          <thead><tr><th>Unit</th><th>Unit명</th><th>파일</th><th className="r">행</th><th className="c">결과</th><th /></tr></thead>
+          <tbody>{newUnits.map((u) => {
+            const up = uploads[u.code]; const n = lineCount(u.code)
+            return (
+              <tr key={u.code}>
+                <td>{target}-{u.code}</td><td>{u.name}</td>
+                <td className="muted">{up?.file ?? (n ? '템플릿 복사' : '-')}</td>
+                <td className="r">{up && !up.saved ? up.rows.length : n || ''}</td>
+                <td className="c">{up ? (up.saved ? <Badge v="등록 완료" t="green" /> : <Badge v={`오류 ${up.errors}행`} t="red" />) : n ? <Badge v="등록됨" t="green" /> : <Badge v="대기" t="gray" />}</td>
+                <td className="nowrap">
+                  <input ref={(el) => { fileRefs.current[u.code] = el }} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(u.code, u.name, f); e.target.value = '' }} />
+                  <button className="btn sm primary" onClick={() => fileRefs.current[u.code]?.click()}><Icon name="upload" />엑셀 업로드</button>{' '}
+                  <button className="btn sm" onClick={() => ingest(u.code, u.name, null, '샘플 BOM.xlsx')}>샘플로 시험</button>{' '}
+                  {up && !up.saved && <button className="btn sm" onClick={() => onDone(target, u.code, up.rows)}>그리드에서 고치기</button>}
+                </td>
+              </tr>
+            )
+          })}</tbody>
+        </table>
+        <div className="hint">파일 하나에 여러 Unit이 섞여 있으면 Unit별로 나눠 올려 주세요. 오류가 난 Unit은 "그리드에서 고치기"로 엑셀형 그리드에 불러와 빨간 칸을 고친 뒤 저장할 수 있습니다.</div>
+      </>)}
+
+      {step === 3 && (<>
+        {(() => { const d = drawStat(); return (
+          <div className="stat-row">
+            <div className="stat"><span>도면 대상 (가공·Assy)</span><b>{d.need}</b></div>
+            <div className="stat"><span>연결됨</span><b>{d.has}</b></div>
+            <div className={`stat ${d.need - d.has ? 'bad' : ''}`}><span>누락</span><b>{d.need - d.has}</b></div>
+            <div className="stat"><span>이번에 등록</span><b>{drawCount}</b></div>
+          </div>) })()}
+        <div className="mt" />
+        <DrawingMatcher scope={(created?.codes ?? []).map((c) => unitKey(target, c))} onRegistered={(n) => setDrawCount((x) => x + n)} />
+        <div className="section-title">품번별 도면 연결 상태</div>
+        <div className="tbl-wrap" style={{ maxHeight: 260 }}>
+          <table className="tbl">
+            <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>재질</th><th className="c">REV</th></tr></thead>
+            <tbody>{s.bom.filter((l) => l.projectNo === target && created?.codes.includes(l.unitCode) && (l.proc === '가공' || l.proc === '조립')).map((l) => (
+              <tr key={l.id}><td>{l.unitCode}</td><td style={{ paddingLeft: l.level === 4 ? 22 : 8 }}>{l.level === 3 ? <b>{l.partNo}</b> : l.partNo}</td><td><DrawIcons partNo={l.partNo} /></td><td>{l.name}</td><td>{l.material}</td><td className="c">{l.rev}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </>)}
+    </Modal>
   )
 }
 

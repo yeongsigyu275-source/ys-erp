@@ -15,12 +15,14 @@ export interface PlmState {
   ecrs: Ecr[]
   ecos: Eco[]
   ecns: Ecn[]
+  /** 배포된 BOM의 개정 작업본 (ECO 승인 시 반영) */
+  drafts: Record<string, BomLine[]>
   seq: Record<string, number>
 }
 
 const initial = (): PlmState => ({
   projects: M.PROJECTS, units: M.UNITS, bom: M.BOM, history: M.HISTORY, drawings: M.DRAWINGS, stock: M.STOCK, prices: M.PRICES,
-  orders: M.ORDERS, approvals: M.APPROVALS, ecrs: M.ECRS, ecos: M.ECOS, ecns: M.ECNS,
+  orders: M.ORDERS, approvals: M.APPROVALS, ecrs: M.ECRS, ecos: M.ECOS, ecns: M.ECNS, drafts: {},
   seq: { po: M.ORDERS.length, ap: 7, ecr: 13, eco: 4, ecn: 3 },
 })
 
@@ -47,6 +49,9 @@ interface Api {
   setEco: (no: string, patch: Partial<Eco>) => void
   confirmEcn: (no: string, target: string) => void
   addUnit: (projectNo: string, name: string, designer: string, copyFrom?: string) => void
+  addProject: (p: M.Project, units: { name: string; designer: string; copy?: string }[]) => void
+  /** 배포된 BOM 개정본 저장 → ECO 초안 생성/갱신, ECO 번호 반환 */
+  saveRevision: (projectNo: string, unitCode: string, lines: BomLine[], items: M.EcoItem[]) => string
 }
 
 const Ctx = createContext<Api | null>(null)
@@ -69,6 +74,12 @@ const onApproved = (s: PlmState, ap: Approval) => {
     const eco = s.ecos.find((e) => e.no === ap.refs[0])
     if (!eco) return
     eco.status = '승인'
+    const key = M.unitKey(eco.projectNo, eco.unitCode)
+    if (s.drafts[key]) {
+      s.bom = [...s.bom.filter((l) => !(l.projectNo === eco.projectNo && l.unitCode === eco.unitCode)), ...s.drafts[key]]
+      const { [key]: _done, ...rest } = s.drafts; void _done
+      s.drafts = rest
+    }
     const parts = new Set(eco.items.map((i) => i.partNo))
     s.bom = s.bom.flatMap((l) => {
       if (l.projectNo !== eco.projectNo || !parts.has(l.partNo)) return [l]
@@ -93,6 +104,16 @@ const onRejected = (s: PlmState, ap: Approval) => {
   if (ap.kind === 'ECO') {
     const eco = s.ecos.find((e) => e.no === ap.refs[0])
     if (eco) { eco.status = '반려'; s.units = s.units.map((u) => (u.projectNo === eco.projectNo && u.code === eco.unitCode ? { ...u, state: '배포' } : u)) }
+  }
+}
+const newUnit = (d: PlmState, projectNo: string, name: string, designer: string, copyFrom?: string) => {
+  const code = String(d.units.filter((u) => u.projectNo === projectNo).length + 1).padStart(2, '0')
+  d.units = [...d.units, { projectNo, code, name, designer, state: '작업중', version: 0 }]
+  if (copyFrom) {
+    const [p, c] = copyFrom.split('-')
+    const src = d.bom.filter((l) => l.projectNo === p && l.unitCode === c)
+    const re = (pn: string) => (M.PART_RULE.test(pn) ? `${projectNo}-${code}${pn.slice(7)}` : pn)
+    d.bom = [...d.bom, ...src.map((l) => ({ ...l, id: M.lineId(), projectNo, unitCode: code, partNo: re(l.partNo), parent: l.level === 3 ? code : re(l.parent), rev: l.rev === '-' ? '-' : 'A', eco: undefined }))]
   }
 }
 /** BOM 배포: 버전을 올리고 스냅샷 보존 */
@@ -188,16 +209,24 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
     confirmEcn: (no, target) => mutate((d) => {
       d.ecns = d.ecns.map((e) => (e.no === no ? { ...e, recipients: e.recipients.map((r) => (r.target === target ? { ...r, state: '확인', at: M.TODAY } : r)) } : e))
     }),
-    addUnit: (projectNo, name, designer, copyFrom) => mutate((d) => {
-      const code = String(d.units.filter((u) => u.projectNo === projectNo).length + 1).padStart(2, '0')
-      d.units = [...d.units, { projectNo, code, name, designer, state: '작업중', version: 0 }]
-      if (copyFrom) {
-        const [p, c] = copyFrom.split('-')
-        const src = d.bom.filter((l) => l.projectNo === p && l.unitCode === c)
-        const re = (pn: string) => (M.PART_RULE.test(pn) ? `${projectNo}-${code}${pn.slice(7)}` : pn)
-        d.bom = [...d.bom, ...src.map((l) => ({ ...l, id: M.lineId(), projectNo, unitCode: code, partNo: re(l.partNo), parent: l.level === 3 ? code : re(l.parent), rev: l.rev === '-' ? '-' : 'A', eco: undefined }))]
-      }
+    addUnit: (projectNo, name, designer, copyFrom) => mutate((d) => newUnit(d, projectNo, name, designer, copyFrom)),
+    addProject: (p, units) => mutate((d) => {
+      d.projects = [...d.projects, p]
+      units.forEach((u) => newUnit(d, p.no, u.name, u.designer, u.copy))
     }),
+    saveRevision: (projectNo, unitCode, lines, items) => {
+      let no = ''
+      mutate((d) => {
+        const key = M.unitKey(projectNo, unitCode)
+        d.drafts = { ...d.drafts, [key]: lines }
+        const open = d.ecos.find((e) => e.fromDraft && e.projectNo === projectNo && e.unitCode === unitCode && (e.status === '작성중' || e.status === '반려'))
+        if (open) { open.items = items; open.status = '작성중'; no = open.no; return }
+        no = nextNo(d, 'eco', (n) => `ECO-26-${p3(n)}`)
+        const u = d.units.find((x) => x.projectNo === projectNo && x.code === unitCode)
+        d.ecos = [{ no, date: M.TODAY, ecrNos: [], title: `${u?.name ?? unitCode} BOM 개정 (V${(u?.version ?? 0) + 1})`, projectNo, unitCode, author: M.ME, reason: '설계 오류', applyPoint: '즉시', items, status: '작성중', fromDraft: true }, ...d.ecos]
+      })
+      return no
+    },
   }), [s, focus, toast, viewer, open, mutate])
 
   return (

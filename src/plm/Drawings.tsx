@@ -10,7 +10,8 @@ interface Match { fileName: string; size: number; partNo: string; rev: string; k
 const FILE_RE = /^(.+?)(?:[_\s-]REV)?(?:_([A-Z0-9]{1,2}))?\.(dwg|pdf|step|stp)$/i
 const KIND: Record<string, DrawKind> = { dwg: 'DWG', pdf: 'PDF', step: 'STEP', stp: 'STEP' }
 
-export default function DrawingRegister() {
+/** 도면 일괄 업로드 + 파일명 = 품번 매칭 (도면 등록 화면과 BOM 신규 등록 마법사에서 공용) */
+export function DrawingMatcher({ scope, onRegistered }: { scope?: string[]; onRegistered?: (n: number) => void }) {
   const { s, addDrawings, toast, openViewer } = usePlm()
   const [items, setItems] = useState<Match[]>([])
   const [over, setOver] = useState(false)
@@ -35,6 +36,11 @@ export default function DrawingRegister() {
     setItems((cur) => [...out, ...cur.filter((c) => !out.some((o) => o.fileName === c.fileName))])
   }
   const sample = () => {
+    if (scope?.length) {
+      const mach = s.bom.filter((l) => scope.includes(`${l.projectNo}-${l.unitCode}`) && (l.proc === '가공' || l.proc === '조립'))
+      analyze([...mach.slice(0, Math.max(1, mach.length - 2)).flatMap((l) => [{ name: `${l.partNo}_A.dwg`, size: 312_000 }, { name: `${l.partNo}_A.pdf`, size: 148_000 }]), { name: `${scope[0].split('-')[0]}-0999990_A.dwg`, size: 201_000 }])
+      return
+    }
     const mach = s.bom.filter((l) => l.projectNo === '1260' && (l.proc === '가공' || l.proc === '조립'))
     const has = s.bom.find((l) => l.projectNo === '1248' && l.proc === '가공' && latestDrawings(s.drawings, l.partNo).files.some((f) => f.kind === 'DWG'))!
     const latest = latestDrawings(s.drawings, has.partNo).latest
@@ -52,21 +58,18 @@ export default function DrawingRegister() {
     const files: DrawingFile[] = ok.map((m) => ({ fileName: m.fileName, partNo: m.partNo, rev: m.rev, kind: m.kind!, size: m.size, uploadedAt: TODAY, url: m.url, real: m.real }))
     addDrawings(files)
     setItems((cur) => cur.filter((c) => !ok.includes(c)))
-    toast(`도면 ${files.length}건을 등록했습니다. 웹뷰·PDF·썸네일 변환은 백엔드 연결 후 업로드 시점에 실행됩니다.`)
+    toast(`도면 ${files.length}건을 품번에 연결했습니다.`)
+    onRegistered?.(files.length)
   }
 
   return (
-    <div className="screen">
-      <PageHead crumb="설계·개발" title="도면 등록" desc="DWG·PDF·STEP 파일을 여러 개 끌어다 놓으면 파일명에서 품번과 리비전을 읽어 BOM 품목에 자동 연결합니다. (예: 1248-0102020_B.dwg → 품번 1248-0102020, REV B)">
-        <button className="btn" onClick={sample}><Icon name="file" />샘플 파일명으로 시험</button>
-        <button className="btn primary" disabled={!ok.length} onClick={apply}><Icon name="save" />{ok.length}건 등록</button>
-      </PageHead>
+    <>
       <div className={`dropzone ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); analyze([...e.dataTransfer.files].map((f) => ({ name: f.name, size: f.size, file: f }))) }}
         onClick={() => inputRef.current?.click()}>
         <Icon name="upload" size={28} />
-        <div><b>도면 파일을 여기에 끌어다 놓거나 클릭해서 선택</b></div>
-        <div className="muted">파일명 규칙: <code>품번_리비전.확장자</code> · 리비전이 없으면 A로 봅니다 · DWG / PDF / STEP</div>
+        <div><b>도면 파일(DWG·PDF·STEP)을 여러 개 끌어다 놓거나 클릭해서 선택</b></div>
+        <div className="muted">파일명 규칙: <code>품번_리비전.확장자</code> (예: 1248-0102020_A.dwg) · 리비전이 없으면 A로 봅니다</div>
         <input ref={inputRef} type="file" multiple hidden accept=".dwg,.pdf,.step,.stp" onChange={(e) => { analyze([...(e.target.files ?? [])].map((f) => ({ name: f.name, size: f.size, file: f }))); e.target.value = '' }} />
       </div>
       <div className="content-card">
@@ -74,7 +77,9 @@ export default function DrawingRegister() {
           <b>매칭 결과</b>
           {(['성공', '개정', '이미 있음', '품번 없음', '형식 오류'] as MatchState[]).map((k) => <Badge key={k} v={`${k} ${counts[k] ?? 0}`} t={k === '성공' ? 'green' : k === '개정' || k === '이미 있음' ? 'amber' : 'red'} />)}
           <span className="grow" />
-          {items.length > 0 && <button className="btn sm" onClick={() => setItems([])}>목록 비우기</button>}
+          <button className="btn sm" onClick={sample}><Icon name="file" />샘플 파일명으로 시험</button>
+          {items.length > 0 && <button className="btn sm" onClick={() => setItems([])}>비우기</button>}
+          <button className="btn sm primary" disabled={!ok.length} onClick={apply}><Icon name="save" />{ok.length}건 등록</button>
         </div>
         <div className="tbl-wrap">
           <table className="tbl">
@@ -97,6 +102,15 @@ export default function DrawingRegister() {
           </table>
         </div>
       </div>
+    </>
+  )
+}
+
+export default function DrawingRegister() {
+  return (
+    <div className="screen">
+      <PageHead crumb="설계·개발" title="도면 등록" desc="DWG·PDF·STEP 파일을 여러 개 끌어다 놓으면 파일명에서 품번과 리비전을 읽어 BOM 품목에 자동 연결합니다. (예: 1248-0102020_B.dwg → 품번 1248-0102020, REV B)" />
+      <DrawingMatcher />
     </div>
   )
 }
