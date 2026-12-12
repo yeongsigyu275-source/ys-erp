@@ -23,6 +23,9 @@ export type Row = Record<string, string | number>
 
 export interface Screen {
   id: string
+  custom?: boolean
+  group?: string
+  star?: boolean
   title: string
   desc: string
   keyField: string
