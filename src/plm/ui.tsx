@@ -12,10 +12,11 @@ export const gridTheme = themeQuartz.withParams({
 export const LOCALE = { noRowsToShow: '조회된 데이터가 없습니다.', page: '페이지', of: '/', to: '~', firstPage: '처음', lastPage: '마지막', nextPage: '다음', previousPage: '이전', pageSizeSelectorLabel: '페이지당 행:' }
 
 export const tone = (v: string) => {
-  if (/(반려|취소|품번 없음|미정|오류|미확인|폐기|삭제|부족)/.test(v)) return 'red'
-  if (/(배포|승인|발주확정|확인|성공|완료|추가)/.test(v)) return 'green'
-  if (/(결재중|검토중|진행중|개정중|대기|변경|수정|ECO전환|이미 있음|개정)/.test(v)) return 'amber'
-  if (/(작성중|작업중|접수|기안)/.test(v)) return 'blue'
+  if (/(부분합격|조건부)/.test(v)) return 'amber'
+  if (/(반려|취소|품번 없음|미정|오류|미확인|폐기|삭제|부족|불합격|실주|지연|초과)/.test(v)) return 'red'
+  if (/(배포|승인|확정|확인|성공|완료|추가|합격|종결|정상)/.test(v)) return 'green'
+  if (/(결재중|검토중|진행중|개정중|대기|변경|수정|ECO전환|이미 있음|개정|조치중|제출|자재불출|배정|FAT|출하$)/.test(v)) return 'amber'
+  if (/(작성중|작업중|접수|기안|등록|발행|설계중|제작중|설치중|처리중|예정|수주)/.test(v)) return 'blue'
   return 'gray'
 }
 export const Badge = ({ v, t }: { v: string; t?: string }) => <span className={`badge ${t ?? tone(v)}`}>{v}</span>

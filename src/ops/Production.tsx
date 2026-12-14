@@ -1,0 +1,164 @@
+import { useEffect, useState } from 'react'
+import { Icon } from '../Icon'
+import { TODAY, dateAdd, dateDiff } from '../plm/model'
+import { usePlm } from '../plm/store'
+import { Badge, Field, Modal, PageHead } from '../plm/ui'
+import { LABOR_RATE, TEAMS, WORKERS, WO_STEPS, won, type WoStatus } from './model'
+import { pickList } from './Material'
+import { useOps, woProgress } from './store'
+import { Empty, Jump, Kpi, ProjectSelect, Progress } from './ui'
+
+/** 작업지시: 배포된 Unit 단위로 조립 작업지시 생성 */
+export function WoScreen() {
+  const { s, go, toast } = usePlm()
+  const { o, createWo } = useOps()
+  const [pj, setPj] = useState('')
+  const [show, setShow] = useState(false)
+  const rows = o.wos.filter((w) => !pj || w.projectNo === pj)
+  return (
+    <div className="screen">
+      <PageHead crumb="생산" title="작업지시" desc="설계가 배포한 Unit 단위로 조립 작업지시를 냅니다. 작업지시가 나가면 BOM 소요량이 자재 불출 대상(할당)이 되고, 작업 실적이 쌓이면 진척률과 노무비가 계산됩니다.">
+        <button className="btn primary" onClick={() => setShow(true)}><Icon name="plus" />작업지시 생성</button>
+      </PageHead>
+      <div className="search-panel"><div className="search-fields"><Field label="프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field></div>
+        <div className="stat-row compact">{(['대기', '자재불출', '작업중', '완료'] as WoStatus[]).map((st) => <Kpi key={st} label={st} value={rows.filter((w) => w.status === st).length} />)}</div></div>
+      <div className="content-card"><div className="tbl-wrap">
+        <table className="tbl">
+          <thead><tr><th>작업지시</th><th>지시일</th><th>프로젝트</th><th>Unit</th><th>작업팀</th><th>착수</th><th>완료 예정</th><th className="c">자재 불출</th><th>진척</th><th className="r">투입 공수</th><th className="c">상태</th><th /></tr></thead>
+          <tbody>{rows.map((w) => {
+            const pl = pickList(w, s)
+            const need = pl.reduce((a, l) => a + l.need, 0)
+            const iss = pl.reduce((a, l) => a + l.issued, 0)
+            const hrs = o.logs.filter((l) => l.woNo === w.no).reduce((a, l) => a + l.hours, 0)
+            const late = w.status !== '완료' && w.due < TODAY
+            return (
+              <tr key={w.no}>
+                <td><b>{w.no}</b></td><td>{w.date}</td><td>{w.projectNo}</td><td>{w.unitCode} {w.unitName}</td><td>{w.team}</td><td>{w.start}</td><td>{w.due} {late && <Badge v="지연" />}</td>
+                <td className="c">{Math.round(iss / Math.max(1, need) * 100)}%</td><td><Progress v={woProgress(w)} /></td><td className="r">{hrs}h</td><td className="c"><Badge v={w.status} /></td>
+                <td className="nowrap">{w.status !== '완료' && <><button className="btn sm" onClick={() => go('issue', w.no)}>불출</button> <button className="btn sm" onClick={() => go('worklog', w.no)}>실적</button></>}</td>
+              </tr>)
+          })}</tbody>
+        </table>
+        {!rows.length && <Empty>작업지시가 없습니다.</Empty>}
+      </div></div>
+      {show && <WoCreate onClose={() => setShow(false)} onDone={(no) => { setShow(false); toast(`${no} 작업지시를 생성했습니다. 자재 불출 대상이 되었습니다.`) }} create={createWo} />}
+    </div>
+  )
+}
+
+function WoCreate({ onClose, onDone, create }: { onClose: () => void; onDone: (no: string) => void; create: ReturnType<typeof useOps>['createWo'] }) {
+  const { s } = usePlm()
+  const { o } = useOps()
+  const cands = s.projects.filter((p) => s.units.some((u) => u.projectNo === p.no))
+  const [pj, setPj] = useState(cands.find((p) => p.no === '1251')?.no ?? cands[0]?.no ?? '')
+  const units = s.units.filter((u) => u.projectNo === pj)
+  const free = units.filter((u) => !o.wos.some((w) => w.projectNo === pj && w.unitCode === u.code))
+  const [unit, setUnit] = useState('')
+  const [f, setF] = useState({ team: TEAMS[0], start: dateAdd(TODAY, 2), due: dateAdd(TODAY, 12) })
+  const u = units.find((x) => x.code === (unit || free[0]?.code))
+  const released = u && (u.state === '배포' || u.state === '개정중')
+  return (
+    <Modal title="작업지시 생성" onClose={onClose} foot={<><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={!u || !released} onClick={() => u && onDone(create(pj, u.code, f.team, f.start, f.due))}>생성</button></>}>
+      <div className="form-grid">
+        <Field label="프로젝트" wide><select value={pj} onChange={(e) => { setPj(e.target.value); setUnit('') }}>{cands.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name}</option>)}</select></Field>
+        <Field label="Unit" wide><select value={u?.code ?? ''} onChange={(e) => setUnit(e.target.value)}>{free.map((x) => <option key={x.code} value={x.code}>{x.code} {x.name} (BOM {x.state})</option>)}</select></Field>
+        <Field label="작업팀"><select value={f.team} onChange={(e) => setF({ ...f, team: e.target.value })}>{TEAMS.map((t) => <option key={t}>{t}</option>)}</select></Field>
+        <Field label="착수일"><input type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></Field>
+        <Field label="완료 예정일"><input type="date" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} /></Field>
+      </div>
+      {!free.length && <div className="banner info mt">이 프로젝트의 모든 Unit에 작업지시가 나가 있습니다.</div>}
+      {u && !released && <div className="banner warn mt">이 Unit의 BOM이 아직 배포되지 않았습니다({u.state}). 설계 BOM을 배포한 뒤 작업지시를 낼 수 있습니다.</div>}
+    </Modal>
+  )
+}
+
+/** 작업 실적 등록 */
+export function WorkLogScreen() {
+  const { focus, toast } = usePlm()
+  const { o, addLog } = useOps()
+  const open = o.wos.filter((w) => w.status !== '완료')
+  const [f, setF] = useState({ woNo: focus.worklog ?? open[0]?.no ?? '', date: TODAY, worker: WORKERS[0], step: WO_STEPS[0] as string, hours: 8, progress: 0, note: '' })
+  useEffect(() => { if (focus.worklog) setF((x) => ({ ...x, woNo: focus.worklog! })) }, [focus.worklog])
+  const wo = o.wos.find((w) => w.no === f.woNo)
+  useEffect(() => { if (wo) setF((x) => ({ ...x, progress: Math.min(100, (wo.steps[x.step] ?? 0) + 20) })) }, [wo, f.step])
+  const [filter, setFilter] = useState('')
+  const logs = o.logs.filter((l) => !filter || l.woNo === filter)
+  const submit = () => {
+    if (!wo) return
+    addLog({ woNo: f.woNo, date: f.date, worker: f.worker, step: f.step, hours: f.hours, note: f.note }, f.progress)
+    const done = WO_STEPS.every((s) => (s === f.step ? f.progress : wo.steps[s]) >= 100)
+    toast(done ? `${wo.no} 모든 공정이 100%가 되어 작업 완료 처리했습니다.` : `실적 ${f.hours}h 등록 · ${f.step} ${f.progress}%`)
+    setF({ ...f, note: '' })
+  }
+  return (
+    <div className="screen">
+      <PageHead crumb="생산" title="작업 실적" desc="작업자별 투입 시간과 공정 진척을 등록합니다. 네 공정(기구 조립·배선·공압 배관·단동 시운전)이 모두 100%가 되면 작업지시가 완료되고, 투입 공수는 프로젝트 노무비로 집계됩니다." />
+      <div className="po-layout">
+        <div className="content-card scroll" style={{ minHeight: 0 }}><div className="pad">
+          <div className="section-title" style={{ marginTop: 0 }}>실적 등록</div>
+          <div className="form-grid">
+            <Field label="작업지시" wide><select value={f.woNo} onChange={(e) => setF({ ...f, woNo: e.target.value })}>{open.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName} ({w.status})</option>)}</select></Field>
+            <Field label="작업일"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+            <Field label="작업자"><select value={f.worker} onChange={(e) => setF({ ...f, worker: e.target.value })}>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
+            <Field label="공정"><select value={f.step} onChange={(e) => setF({ ...f, step: e.target.value })}>{WO_STEPS.map((s) => <option key={s}>{s}</option>)}</select></Field>
+            <Field label="투입 시간(h)"><input type="number" min={0.5} step={0.5} value={f.hours} onChange={(e) => setF({ ...f, hours: Number(e.target.value) })} /></Field>
+            <Field label={`공정 진척 (현재 ${wo?.steps[f.step] ?? 0}%)`}><input type="range" min={0} max={100} step={10} value={f.progress} onChange={(e) => setF({ ...f, progress: Number(e.target.value) })} /><b>{f.progress}%</b></Field>
+            <Field label="메모" wide><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+          </div>
+          <button className="btn primary mt" disabled={!wo} onClick={submit}><Icon name="save" />실적 등록</button>
+          {wo && <>
+            <div className="section-title">{wo.no} 공정 진척</div>
+            <table className="tbl"><tbody>{WO_STEPS.map((s) => <tr key={s}><td>{s}</td><td><Progress v={wo.steps[s] ?? 0} w={220} /></td><td className="r">{o.logs.filter((l) => l.woNo === wo.no && l.step === s).reduce((a, l) => a + l.hours, 0)}h</td></tr>)}</tbody></table>
+          </>}
+          {!open.length && <Empty>진행 중인 작업지시가 없습니다.</Empty>}
+        </div></div>
+        <div className="content-card" style={{ minHeight: 0 }}>
+          <div className="card-head"><b>실적 내역</b><select className="cell-in" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체 작업지시</option>{o.wos.map((w) => <option key={w.no}>{w.no}</option>)}</select></div>
+          <div className="tbl-wrap"><table className="tbl">
+            <thead><tr><th>일자</th><th>작업지시</th><th>작업자</th><th>공정</th><th className="r">시간</th><th className="r">노무비</th><th>메모</th></tr></thead>
+            <tbody>{logs.map((l) => <tr key={l.id}><td>{l.date}</td><td>{l.woNo}</td><td>{l.worker}</td><td>{l.step}</td><td className="r">{l.hours}</td><td className="r">{won(l.hours * LABOR_RATE)}</td><td>{l.note}</td></tr>)}</tbody>
+            <tfoot><tr><td colSpan={4}>합계</td><td className="r">{logs.reduce((a, l) => a + l.hours, 0)}</td><td className="r">{won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}</td><td /></tr></tfoot>
+          </table></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 생산 현황판 (칸반) */
+export function ProdBoard() {
+  const { s, go } = usePlm()
+  const { o } = useOps()
+  const cols: WoStatus[] = ['대기', '자재불출', '작업중', '완료']
+  const week = o.logs.filter((l) => dateDiff(l.date, TODAY) < 7)
+  const byWorker = WORKERS.map((w) => ({ w, h: week.filter((l) => l.worker === w).reduce((a, l) => a + l.hours, 0) }))
+  return (
+    <div className="screen">
+      <PageHead crumb="생산" title="생산 현황판" desc="작업지시를 상태별로 봅니다. 카드를 누르면 다음 할 일(불출·실적)로 이동합니다. 아래는 최근 7일 작업자별 투입 시간입니다." />
+      <div className="kanban">
+        {cols.map((c) => (
+          <div key={c} className="kb-col">
+            <div className="kb-head"><Badge v={c} /> <b>{o.wos.filter((w) => w.status === c).length}</b></div>
+            {o.wos.filter((w) => w.status === c).map((w) => {
+              const p = s.projects.find((x) => x.no === w.projectNo)
+              const d = dateDiff(TODAY, w.due)
+              return (
+                <div key={w.no} className="kb-card" onClick={() => go(c === '대기' ? 'issue' : c === '완료' ? 'wo' : 'worklog', w.no)}>
+                  <div className="li-top"><b>{w.no}</b>{c !== '완료' && <span className={`muted small ${d < 0 ? 'err-text' : ''}`}>{d >= 0 ? `D-${d}` : `D+${-d}`}</span>}</div>
+                  <div>{w.unitName}</div>
+                  <div className="muted small">{p?.name} · {w.team}</div>
+                  <Progress v={woProgress(w)} w={200} />
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+      <div className="content-card" style={{ minHeight: 0, flex: 'none' }}><div className="pad">
+        <div className="section-title" style={{ marginTop: 0 }}>최근 7일 작업자별 투입 시간 (주 40h 기준)</div>
+        <div className="loadbars">{byWorker.map(({ w, h }) => <div key={w} className="lb"><span>{w}</span><div className="pct-bar"><i style={{ width: `${Math.min(100, h / 40 * 100)}%`, background: h > 40 ? '#d64545' : undefined }} /></div><b>{h}h</b></div>)}</div>
+        <div className="muted small mt">작업지시 번호를 누르면 이동: {o.wos.map((w) => <Jump key={w.no} to="worklog" param={w.no}>{w.no} </Jump>)}</div>
+      </div></div>
+    </div>
+  )
+}

@@ -4,6 +4,8 @@ import { Icon } from './Icon'
 import ScreenView from './ScreenView'
 import { PlmProvider, usePlm } from './plm/store'
 import DrawingViewerModal from './plm/DrawingViewer'
+import { OpsProvider } from './ops/store'
+import './ops/ops.css'
 
 function Bell() {
   const { s, go } = usePlm()
@@ -12,9 +14,9 @@ function Bell() {
 }
 
 export default function App() {
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ design: true, purchase: true, approval: true })
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ home: true, sales: true, project: true })
   const [collapsed, setCollapsed] = useState(false)
-  const [tabs, setTabs] = useState<string[]>(['bom'])
+  const [tabs, setTabs] = useState<string[]>(['home'])
   const [active, setActive] = useState(0)
   const [menuQuery, setMenuQuery] = useState('')
 
@@ -45,6 +47,7 @@ export default function App() {
 
   return (
     <PlmProvider open={open}>
+      <OpsProvider>
       <div className="app">
         <header className="topbar">
           <button className="icon-btn light" onClick={() => setCollapsed((v) => !v)} title="메뉴 접기/펼치기"><Icon name="menu" /></button>
@@ -96,7 +99,7 @@ export default function App() {
                 )
               })}
             </div>
-            <div className="sidebar-foot">v0.2 프로토타입 · 목업 데이터</div>
+            <div className="sidebar-foot">v0.3 동작 데모 · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
@@ -121,6 +124,7 @@ export default function App() {
         </div>
         <DrawingViewerModal />
       </div>
+      </OpsProvider>
     </PlmProvider>
   )
 }

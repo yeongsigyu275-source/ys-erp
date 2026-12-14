@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as M from './model'
+import { SEED_STOCK } from '../ops/model'
 import type { Approval, ApprovalKind, BomLine, DrawingFile, Eco, Ecn, Ecr, PurchaseOrder, Unit } from './model'
 
 export interface PlmState {
@@ -21,7 +22,7 @@ export interface PlmState {
 }
 
 const initial = (): PlmState => ({
-  projects: M.PROJECTS, units: M.UNITS, bom: M.BOM, history: M.HISTORY, drawings: M.DRAWINGS, stock: M.STOCK, prices: M.PRICES,
+  projects: M.PROJECTS, units: M.UNITS, bom: M.BOM, history: M.HISTORY, drawings: M.DRAWINGS, stock: Object.fromEntries([...new Set([...Object.keys(M.STOCK), ...Object.keys(SEED_STOCK)])].map((k) => [k, (M.STOCK[k] ?? 0) + (SEED_STOCK[k] ?? 0)])), prices: M.PRICES,
   orders: M.ORDERS, approvals: M.APPROVALS, ecrs: M.ECRS, ecos: M.ECOS, ecns: M.ECNS, drafts: {},
   seq: { po: M.ORDERS.length, ap: 7, ecr: 13, eco: 4, ecn: 3 },
 })
@@ -52,6 +53,10 @@ interface Api {
   addProject: (p: M.Project, units: { name: string; designer: string; copy?: string }[]) => void
   /** 배포된 BOM 개정본 저장 → ECO 초안 생성/갱신, ECO 번호 반환 */
   saveRevision: (projectNo: string, unitCode: string, lines: BomLine[], items: M.EcoItem[]) => string
+  /** 프로젝트 속성 변경 (진행 단계 등) — 영업·생산·출하 화면에서 사용 */
+  setProject: (no: string, patch: Partial<M.Project>) => void
+  /** 재고 증감 (입고 +, 불출 −) */
+  adjustStock: (delta: Record<string, number>) => void
 }
 
 const Ctx = createContext<Api | null>(null)
@@ -227,6 +232,12 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
       })
       return no
     },
+    setProject: (no, patch) => mutate((d) => { d.projects = d.projects.map((p) => (p.no === no ? { ...p, ...patch } : p)) }),
+    adjustStock: (delta) => mutate((d) => {
+      const st = { ...d.stock }
+      Object.entries(delta).forEach(([k, v]) => { st[k] = Math.max(0, (st[k] ?? 0) + v) })
+      d.stock = st
+    }),
   }), [s, focus, toast, viewer, open, mutate])
 
   return (

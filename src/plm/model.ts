@@ -61,6 +61,7 @@ const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return se
 const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)]
 const int = (a: number, b: number) => Math.floor(rnd() * (b - a + 1)) + a
 const pad = (n: number, l: number) => String(n).padStart(l, '0')
+export const dateDiff = (a: string, b: string) => Math.round((new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()) / 86400000)
 export const dateAdd = (d: string, days: number) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + days); return x.toISOString().slice(0, 10) }
 
 // ---------- 기준정보 ----------
@@ -104,16 +105,20 @@ export const PROJECTS: Project[] = [
   { no: '1248', name: '2차전지 노칭 설비', customer: '대성모빌리티', equipment: 'NT-1248 노칭기', qty: 2, due: '2027-03-20', pm: '김민준', status: '설계중', orderDate: '2026-10-02' },
   { no: '1251', name: 'OLED 셀 검사 장비', customer: '유니온디스플레이', equipment: 'IV-1251 비전검사기', qty: 1, due: '2027-02-10', pm: '이서연', status: '제작중', orderDate: '2026-09-14' },
   { no: '1260', name: '로봇 용접 셀', customer: '서해중공업', equipment: 'RW-1260 용접셀', qty: 3, due: '2027-05-30', pm: '박지훈', status: '설계중', orderDate: '2026-11-20' },
+  { no: '1235', name: '이차전지 탭 용접기', customer: '그린에너지솔루션', equipment: 'TW-1235 탭 용접기', qty: 2, due: '2026-12-26', pm: '최유진', status: '설치중', orderDate: '2026-06-15' },
+  { no: '1229', name: '디스플레이 라미네이터', customer: '유니온디스플레이', equipment: 'LM-1229 라미네이터', qty: 1, due: '2026-10-31', pm: '정도윤', status: '완료', orderDate: '2026-04-02' },
 ]
 const UNIT_NAMES: Record<string, string[]> = {
   '1248': ['프레임 Unit', '공급 Unit', '노칭 Unit', '이송 Unit', '배출 Unit'],
   '1251': ['프레임 Unit', '로딩 Unit', '비전 Unit', '언로딩 Unit'],
   '1260': ['베이스 Unit', '지그 Unit', '로봇 Unit'],
+  '1235': [], '1229': [], // ERP 도입 전 설계 완료 (BOM 이관 전)
 }
 const UNIT_STATE: Record<string, Life[]> = {
   '1248': ['배포', '배포', '배포', '검토중', '작업중'],
   '1251': ['배포', '배포', '배포', '배포'],
   '1260': ['작업중', '작업중', '작업중'],
+  '1235': [], '1229': [],
 }
 
 export const makePartNo = (projectNo: string, unitCode: string, assy: number, seq: number) => `${projectNo}-${unitCode}${pad(assy, 2)}${pad(seq, 3)}`
