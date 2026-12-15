@@ -9,6 +9,12 @@ export const STAFF_SALES = ['김민준', '이서연', '박지훈', '최유진', 
 export const LABOR_RATE = 45000 // 시간당 노무비 (원)
 export const TEAMS = ['조립1팀', '조립2팀', '전장팀']
 export const WORKERS = ['한승우', '오예린', '윤서준', '임지아', '강하은', '장태호', '서민재']
+/** 작업자 소속 (백엔드 연결 후에는 인사 마스터에서 가져옴) */
+export const WORKER_TEAM: Record<string, string> = { 한승우: '조립1팀', 오예린: '조립1팀', 강하은: '조립2팀', 장태호: '조립2팀', 윤서준: '전장팀', 임지아: '전장팀', 서민재: '전장팀' }
+/** 작업구분과 할증률: 잔업(연장)·특근(휴일 8시간 이내)은 통상임금의 1.5배 */
+export const WORK_KINDS = ['정규', '잔업', '특근'] as const
+export type WorkKind = (typeof WORK_KINDS)[number]
+export const KIND_RATE: Record<WorkKind, number> = { 정규: 1, 잔업: 1.5, 특근: 1.5 }
 export const ENGINEERS = ['장태호', '서민재', '윤서준']
 export const INSPECTORS = ['임지아', '강하은']
 export const WO_STEPS = ['기구 조립', '배선', '공압 배관', '단동 시운전'] as const
@@ -33,7 +39,9 @@ export type MoveType = '입고' | '불출' | '반품' | '조정'
 export interface Move { date: string; type: MoveType; partNo: string; name: string; qty: number; ref: string; projectNo?: string }
 export type WoStatus = '대기' | '자재불출' | '작업중' | '완료'
 export interface WorkOrder { no: string; date: string; projectNo: string; unitCode: string; unitName: string; team: string; start: string; due: string; status: WoStatus; steps: Record<string, number>; issued: Record<string, number>; doneAt?: string }
-export interface WorkLog { id: number; date: string; woNo: string; worker: string; step: string; hours: number; note: string }
+export interface WorkLog { id: number; date: string; woNo: string; worker: string; step: string; hours: number; note: string; kind?: WorkKind }
+/** 실적 한 건의 노무비 = 시간 × 단가 × 작업구분 할증 */
+export const logCost = (l: Pick<WorkLog, 'hours' | 'kind'>) => Math.round(l.hours * LABOR_RATE * KIND_RATE[l.kind ?? '정규'])
 export type FatResult = '미검사' | '합격' | '불합격' | '조건부'
 export interface Fat { no: string; projectNo: string; machine: number; date: string; witness: string; inspector: string; items: { name: string; result: FatResult; note: string }[]; status: '예정' | '진행중' | '합격' | '불합격' }
 export type NcrStatus = '등록' | '조치중' | '종결'
@@ -166,12 +174,16 @@ export const WORK_LOGS: WorkLog[] = []
   mk('02', '작업중', steps(60, 20, 0, 0), '2026-12-08', '2026-12-19', '조립2팀')
   mk('03', '대기', steps(), '2026-12-16', '2026-12-26', '조립1팀')
   let id = 0
-  const log = (date: string, woNo: string, worker: string, step: string, hours: number, note = '') => WORK_LOGS.push({ id: ++id, date, woNo, worker, step, hours, note })
+  const log = (date: string, woNo: string, worker: string, step: string, hours: number, note = '', kind: WorkKind = '정규') => WORK_LOGS.push({ id: ++id, date, woNo, worker, step, hours, note, kind })
   ;['2026-12-01', '2026-12-02', '2026-12-03'].forEach((d) => { log(d, 'WO-1251-01', '한승우', '기구 조립', 8); log(d, 'WO-1251-01', '오예린', '기구 조립', 8) })
   ;['2026-12-04', '2026-12-05'].forEach((d) => log(d, 'WO-1251-01', '윤서준', '배선', 8))
   log('2026-12-08', 'WO-1251-01', '임지아', '공압 배관', 6); log('2026-12-09', 'WO-1251-01', '윤서준', '단동 시운전', 7, '서보 원점 복귀 확인')
   ;['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11'].forEach((d) => log(d, 'WO-1251-02', '강하은', '기구 조립', 8))
   log('2026-12-11', 'WO-1251-02', '윤서준', '배선', 4, '덕트 배치')
+  log('2026-12-03', 'WO-1251-01', '오예린', '기구 조립', 2, '프레임 레벨링 마무리', '잔업')
+  log('2026-12-10', 'WO-1251-02', '강하은', '기구 조립', 3, '', '잔업')
+  log('2026-12-12', 'WO-1251-02', '강하은', '기구 조립', 6, '토요 특근 · 납기 대응', '특근')
+  log('2026-12-12', 'WO-1251-02', '서민재', '배선', 6, '토요 특근', '특근')
 }
 
 // ---------- FAT · 부적합 ----------

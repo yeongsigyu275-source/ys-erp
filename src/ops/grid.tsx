@@ -156,6 +156,7 @@ export function GridTools({ name, anchor, onCount }: { name: string; anchor: Ref
     const t = table()
     if (!t) return
     let order = 0
+    let reordered = false
     const run = () => {
       ob.disconnect()
       const s = stRef.current
@@ -176,7 +177,8 @@ export function GridTools({ name, anchor, onCount }: { name: string; anchor: Ref
       const body = t.tBodies[0]
       if (body) {
         const rows = [...body.rows].filter((r) => !isEmptyRow(r))
-        rows.forEach((r) => { if (!r.dataset.oi) r.dataset.oi = String(order++) })
+        if (!s.sort.length && !reordered) rows.forEach((r, i) => { r.dataset.oi = String(i) })
+        else rows.forEach((r) => { if (!r.dataset.oi) r.dataset.oi = String(order++ + 100000) })
         const vals = new Map(rows.map((r) => [r, rowValues(r)]))
         const fs = Object.entries(s.filters)
         const keep = rows.filter((r) => fs.every(([i, f]) => passes(vals.get(r)![Number(i)] ?? '', f)))
@@ -185,6 +187,7 @@ export function GridTools({ name, anchor, onCount }: { name: string; anchor: Ref
           return Number(a.dataset.oi) - Number(b.dataset.oi)
         })
         if (sorted.some((r, i) => rows[i] !== r)) sorted.forEach((r) => body.appendChild(r))
+        reordered = s.sort.length > 0
         const pages = Math.max(1, Math.ceil(keep.length / s.size))
         const p = Math.min(pageRef.current, pages)
         const from = (p - 1) * s.size

@@ -286,3 +286,8 @@ body.gmax::before { content: ''; position: fixed; inset: 0; background: #fff; z-
 .po-layout:has(> .wl-side) { grid-template-columns: minmax(0, 1fr) 400px; }
 .wo-cost { display: inline-flex; gap: 6px; align-items: center; }
 .pj-sum-kpi b { font-size: 14px; white-space: nowrap; }
+.date-range { display: flex; align-items: center; gap: 4px; width: 100%; }
+.date-range input { flex: 1; min-width: 0; }
+.search-panel .sf:has(> .date-range) { grid-column: span 2; }
+.search-panel .sf > .date-range { margin: 4px 8px; flex: 1; max-width: 300px; }
+.date-range input { width: 0; flex: 1; min-width: 0; }

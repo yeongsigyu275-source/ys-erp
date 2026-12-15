@@ -299,8 +299,9 @@ export function projectCost(projectNo: string, o: OpsState, orders: M.PurchaseOr
   const po = orders.filter((x) => x.projectNo === projectNo && x.status === '발주확정').reduce((a, x) => a + M.poAmount(x), 0)
   const exp = o.expenses.filter((e) => e.projectNo === projectNo)
   const matExp = exp.filter((e) => e.category === '재료비').reduce((a, e) => a + e.amount, 0)
-  const hours = o.logs.filter((l) => l.woNo.startsWith(`WO-${projectNo}-`)).reduce((a, l) => a + l.hours, 0)
-  const labor = hours * O.LABOR_RATE + (O.PRIOR_LABOR[projectNo] ?? 0)
+  const pl = o.logs.filter((l) => l.woNo.startsWith(`WO-${projectNo}-`))
+  const hours = pl.reduce((a, l) => a + l.hours, 0)
+  const labor = pl.reduce((a, l) => a + O.logCost(l), 0) + (O.PRIOR_LABOR[projectNo] ?? 0)
   const expense = exp.filter((e) => e.category !== '재료비').reduce((a, e) => a + e.amount, 0)
   const revenue = o.orders.find((x) => x.projectNo === projectNo)?.amount ?? 0
   const budget = o.budgets.find((b) => b.projectNo === projectNo)

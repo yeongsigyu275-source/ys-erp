@@ -3,7 +3,7 @@ import { Icon } from '../Icon'
 import { TODAY, fmt, poAmount } from '../plm/model'
 import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
-import { LABOR_RATE, won, type Budget, type Expense } from './model'
+import { LABOR_RATE, PRIOR_LABOR, won, type Budget, type Expense } from './model'
 import { projectCost, useOps } from './store'
 import { AttachCell, AttachPanel } from '../attach/ui'
 import { useAttach } from '../attach/store'
@@ -24,7 +24,7 @@ export function CostScreen() {
   const b = c.budget
   const rows = b ? [
     { k: '재료비', plan: b.material, act: c.material, note: `발주확정 ${won(c.po)} + 이관·기타 ${won(c.matExp)}` },
-    { k: '노무비', plan: b.labor, act: c.labor, note: `작업 실적 ${c.hours}h × ${won(LABOR_RATE)}${o.logs.length && c.labor > c.hours * LABOR_RATE ? ' + 이관 공수' : ''}` },
+    { k: '노무비', plan: b.labor, act: c.labor, note: `작업 실적 ${c.hours}h × ${won(LABOR_RATE)} (잔업·특근 1.5배)${PRIOR_LABOR[cur.so.projectNo] ? ' + 이관 공수' : ''}` },
     { k: '경비', plan: b.expense, act: c.expense, note: '외주·운송·출장·기타' },
   ] : []
   const pos = s.orders.filter((x) => x.projectNo === cur.so.projectNo && x.status === '발주확정')
