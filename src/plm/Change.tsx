@@ -1,3 +1,4 @@
+import { CaseViews } from '../ops/views'
 import { GridBar, SplitToggle } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
@@ -35,6 +36,7 @@ export function EcrScreen() {
       <div className="search-panel"><div className="search-fields">
         <Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value)}><option value="">전체</option>{['접수', '검토중', 'ECO전환', '반려'].map((x) => <option key={x}>{x}</option>)}</select></Field>
       </div></div>
+      <CaseViews name="ecr" listOnOpen statuses={['접수', '검토중', 'ECO전환', '반려']} items={rows.map((e) => ({ id: e.no, title: e.content, sub: `${e.projectNo}-${e.unitCode} ${e.partNo}`, meta: e.reason, status: e.status, start: e.date, owner: e.requester }))}>
       <GridBar name="ECR" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
@@ -52,6 +54,7 @@ export function EcrScreen() {
             </tr>))}</tbody>
         </table>
       </div></div>
+      </CaseViews>
       {show && (
         <Modal title="ECR 변경 요청 작성" onClose={() => { discard('ecr', 'new'); setShow(false) }} foot={<><button className="btn" onClick={() => { discard('ecr', 'new'); setShow(false) }}>취소</button><button className="btn primary" disabled={!form.content} onClick={() => { const no = addEcr(form); rebind('ecr', 'new', no); setShow(false); toast('ECR을 등록했습니다. 설계 담당자에게 알림이 갑니다.') }}>등록</button></>}>
           <div className="form-grid">

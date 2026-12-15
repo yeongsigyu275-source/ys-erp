@@ -1,3 +1,4 @@
+import { CaseViews } from './views'
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { TODAY, dateAdd, dateDiff } from '../plm/model'
@@ -24,6 +25,7 @@ export function WoScreen() {
       </PageHead>
       <div className="search-panel"><div className="search-fields"><Field label="프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field></div>
         <div className="stat-row compact">{(['대기', '자재불출', '작업중', '완료'] as WoStatus[]).map((st) => <Kpi key={st} label={st} value={rows.filter((w) => w.status === st).length} />)}</div></div>
+      <CaseViews name="wo" statuses={['대기', '자재불출', '작업중', '완료']} lateColumn items={rows.map((w) => ({ id: w.no, title: `${w.unitCode} ${w.unitName}`, sub: `${w.projectNo} ${s.projects.find((p) => p.no === w.projectNo)?.name ?? ''}`, meta: w.team, status: w.status, progress: woProgress(w), start: w.start, end: w.due, owner: w.team, late: w.due < TODAY, onOpen: () => go('worklog', w.no) }))}>
       <GridBar name="작업지시" total={rows.length} picked={chk.picked.length}>
         <button className="btn" disabled={chk.picked.length !== 1} onClick={() => go('issue', chk.picked[0])}>선택 불출</button>
         <button className="btn" disabled={chk.picked.length !== 1} onClick={() => go('worklog', chk.picked[0])}>선택 실적 등록</button>
@@ -48,6 +50,7 @@ export function WoScreen() {
         </table>
         {!rows.length && <Empty>작업지시가 없습니다.</Empty>}
       </div></div>
+      </CaseViews>
       {show && <WoCreate onClose={() => setShow(false)} onDone={(no) => { setShow(false); toast(`${no} 작업지시를 생성했습니다. 자재 불출 대상이 되었습니다.`) }} create={createWo} />}
     </div>
   )

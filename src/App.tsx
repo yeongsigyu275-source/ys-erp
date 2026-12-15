@@ -1,5 +1,5 @@
 import { setHelp, useHelp } from './plm/ui'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CUSTOM, MODULES, findScreen } from './menu'
 import { Icon } from './Icon'
 import ScreenView from './ScreenView'
@@ -9,6 +9,7 @@ import { OpsProvider, useOps } from './ops/store'
 import { AttachProvider } from './attach/store'
 import './ops/ops.css'
 import './theme-a.css'
+import './theme-c.css'
 
 function Bell() {
   const { s, go } = usePlm()
@@ -59,6 +60,8 @@ export default function App() {
   const [tabs, setTabs] = useState<string[]>(['home'])
   const [active, setActive] = useState(0)
   const [menuQuery, setMenuQuery] = useState('')
+  const [ui, setUi] = useState<'3' | 'A'>(() => { try { return localStorage.getItem('ui-style') === 'A' ? 'A' : '3' } catch { return '3' } })
+  useEffect(() => { document.body.classList.toggle('t3', ui === '3'); try { localStorage.setItem('ui-style', ui) } catch { /* 무시 */ } }, [ui])
 
   const open = useCallback((screenId: string) => {
     if (!findScreen(screenId)) return
@@ -104,11 +107,25 @@ export default function App() {
             <span className="company">(주)와이에스엔지니어링 · 설비사업부</span>
             <Bell />
             <HelpSwitch />
+            <button className="style-switch" onClick={() => setUi(ui === '3' ? 'A' : '3')} title="화면 스타일 바꾸기 (3안 상단 메뉴형 ↔ A안 클래식 업무형)">{ui === '3' ? '3안' : 'A안'} 스타일</button>
             <span className="user-name"><b>류영식</b> 님</span>
             <button className="logout" onClick={() => window.location.reload()} title="데모 데이터를 처음 상태로 되돌립니다">로그아웃</button>
           </div>
         </header>
 
+        {ui === '3' && (
+          <nav className="subnav" aria-label={`${cur.module.title} 메뉴`}>
+            {(() => { let last: string | undefined; return cur.module.screens.map((sc) => {
+              const g = (sc as { group?: string }).group
+              const sep = g && g !== last && last !== undefined
+              last = g
+              return <span key={sc.id} className="sn-item">{sep && <i className="sn-sep" />}<button className={tabs[active] === sc.id ? 'on' : ''} onClick={() => open(sc.id)}>{sc.title}</button></span>
+            }) })()}
+            <label className="sn-search"><Icon name="search" size={14} /><input placeholder="메뉴 검색" value={menuQuery} onChange={(e) => setMenuQuery(e.target.value)} />
+              {menuQuery && <div className="sn-results">{filteredModules.flatMap((m) => m.screens.map((sc) => <button key={sc.id} onClick={() => { open(sc.id); setMenuQuery('') }}><span>{m.title}</span>{sc.title}</button>))}{!filteredModules.length && <em>찾는 메뉴가 없습니다</em>}</div>}
+            </label>
+          </nav>
+        )}
         <div className="body">
           <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
             <div className="menu-search">
@@ -150,7 +167,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v1.6 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v2.0 동작 데모 ({ui === '3' ? '3안' : 'A안'}) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">

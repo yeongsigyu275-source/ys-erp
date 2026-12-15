@@ -1,3 +1,4 @@
+import { CaseViews } from './views'
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { TODAY, dateAdd } from '../plm/model'
@@ -179,6 +180,7 @@ export function NcrScreen() {
       </PageHead>
       <div className="search-panel"><div className="search-fields"><Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as Ncr['status'] | '')}><option value="">전체</option><option>등록</option><option>조치중</option><option>종결</option></select></Field></div>
         <div className="stat-row compact">{(['등록', '조치중', '종결'] as const).map((x) => <Kpi key={x} label={x} value={o.ncrs.filter((n) => n.status === x).length} tone={x === '등록' ? 'warn' : undefined} />)}</div></div>
+      <CaseViews name="ncr" statuses={['등록', '조치중', '종결']} items={rows.map((n) => ({ id: n.no, title: n.name, sub: `${n.projectNo} · ${n.source}`, meta: n.disposition, status: n.status, start: n.date, owner: n.owner, onOpen: () => setEdit({ ...n }) }))}>
       <GridBar name="부적합목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
@@ -191,6 +193,7 @@ export function NcrScreen() {
           <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, n) => a + n.qty, 0)}</td><td colSpan={7} className="r">{rows.length}건 (미종결 {rows.filter((n) => n.status !== '종결').length})</td></tr></tfoot>
         </table>
       </div></div>
+      </CaseViews>
       {edit && (
         <Modal wide title={`${edit.no} 처리`} onClose={() => setEdit(null)} foot={<>
           {!edit.ecrNo && edit.partNo !== '-' && <button className="btn" onClick={() => { ncrToEcr(edit.no); setEdit(null); toast('설계변경 요청(ECR)을 등록했습니다. 설계팀 검토로 넘어갑니다.'); go('ecr') }}>ECR 생성 (설계 원인)</button>}

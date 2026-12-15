@@ -1,3 +1,4 @@
+import { CaseViews } from './views'
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { TODAY, dateAdd, dateDiff, fmt } from '../plm/model'
@@ -85,6 +86,7 @@ export function InstallScreen() {
   return (
     <div className="screen">
       <PageHead crumb="출하·설치" title="설치·시운전" desc="현장 설치 단계를 체크하며 진척을 관리합니다. 모든 단계가 끝나면 고객 인수 확인을 받고, 전 호기가 인수되면 프로젝트가 완료되고 잔금 청구가 열립니다." />
+      <CaseViews name="install" listOnOpen statuses={['설치중', '인수완료']} items={o.installs.map((x) => ({ id: x.no, title: `${x.projectNo} ${x.machine}호기 · ${x.site}`, sub: `${x.projectNo} ${s.projects.find((pp) => pp.no === x.projectNo)?.name ?? ''}`, meta: `${INSTALL_STEPS.filter((st) => x.steps[st]).length}/${INSTALL_STEPS.length} 단계`, status: x.status, progress: Math.round(INSTALL_STEPS.filter((st) => x.steps[st]).length / INSTALL_STEPS.length * 100), start: x.start, end: x.end, owner: x.engineer, onOpen: () => setCur(x.no) }))}>
       <div className="split">
         <SplitToggle name="install" label="설치 목록" />
         <div className="list-panel">
@@ -121,6 +123,7 @@ export function InstallScreen() {
           </div></div>
         ) : <div className="content-card"><Empty>설치 건을 선택하세요.</Empty></div>}
       </div>
+      </CaseViews>
     </div>
   )
 }
@@ -146,6 +149,7 @@ export function AsScreen() {
       </PageHead>
       <div className="search-panel"><div className="search-fields"><Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as AsTicket['status'] | '')}><option value="">전체</option>{['접수', '배정', '처리중', '완료'].map((x) => <option key={x}>{x}</option>)}</select></Field></div>
         <div className="stat-row compact">{(['접수', '배정', '처리중', '완료'] as const).map((x) => <Kpi key={x} label={x} value={o.as.filter((t) => t.status === x).length} />)}</div></div>
+      <CaseViews name="as" listOnOpen statuses={['접수', '배정', '처리중', '완료']} items={rows.map((t) => ({ id: t.no, title: t.symptom, sub: `${t.projectNo} ${t.machine}호기 · ${t.customer}`, meta: t.paid ? '유상' : '무상', status: t.status, start: t.date, end: t.visitDate, owner: t.engineer }))}>
       <GridBar name="AS목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
@@ -156,6 +160,7 @@ export function AsScreen() {
           <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={7} /><td className="r">{fmt(rows.reduce((a, t) => a + t.cost, 0))}</td><td colSpan={3} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
+      </CaseViews>
       {show && (
         <Modal title="A/S 접수" onClose={() => { discard('as', 'new'); setShow(false) }} foot={<><button className="btn" onClick={() => { discard('as', 'new'); setShow(false) }}>취소</button><button className="btn primary" disabled={!nf.symptom || !nf.projectNo} onClick={() => { const p = s.projects.find((x) => x.no === nf.projectNo)!; const no = addAs({ date: TODAY, projectNo: nf.projectNo, customer: p.customer, machine: nf.machine, symptom: nf.symptom, paid: !warranty(nf.projectNo, nf.machine) }); rebind('as', 'new', no); setShow(false); setNf({ ...nf, symptom: '' }); toast(`${no} A/S를 접수했습니다.`) }}>접수</button></>}>
           <div className="form-grid">
