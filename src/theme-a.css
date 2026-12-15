@@ -182,3 +182,5 @@ a, .link { color: var(--navy); }
 .tbl.sheet { min-width: 1480px; }
 .po-dash th.grp { background: #E3E9F2; }
 .po-dash td.warn-cell { background: #FFF8E6; }
+.modal:has(.dash-items) { width: min(1280px, 96vw); }
+.num-link { font-weight: 700; }
