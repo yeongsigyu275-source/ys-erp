@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Icon } from '../Icon'
 import { DESIGNERS, PART_APPROVALS, QC_STAFF, partScope, type PartApproval, SUPPLIERS, fmt, inspQty, unitKey, type InspType, type PriceInfo } from './model'
-import { GridBar, InspBadge, Kpi, useChecks } from '../ops/ui'
+import { GridBar, InspBadge, Kpi, useChecks, SplitToggle } from '../ops/ui'
 
 const INSP: InspType[] = ['전수', '샘플', '무검사']
 import { usePlm } from './store'
@@ -21,6 +21,7 @@ export function ProjectUnits() {
         <button className="btn primary" onClick={() => setShow(true)}><Icon name="plus" />Unit 추가</button>
       </PageHead>
       <div className="split">
+        <SplitToggle name="projunit" label="프로젝트 목록" />
         <div className="list-panel">
           {s.projects.map((x) => (
             <div key={x.no} className={`list-item ${x.no === pj ? 'on' : ''}`} onClick={() => setPj(x.no)}>

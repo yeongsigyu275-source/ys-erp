@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { usePlm } from '../plm/store'
 import { inspLabel, type PriceInfo } from '../plm/model'
@@ -54,6 +54,16 @@ export function useChecks(keys: string[]) {
 export function GridBar({ total, picked, children, name }: { total?: number; picked?: number; children?: ReactNode; name: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [cnt, setCnt] = useState(0)
+  const [max, setMax] = useState(false)
+  useEffect(() => {
+    const bar = ref.current, card = bar?.nextElementSibling as HTMLElement | null, pager = card?.nextElementSibling as HTMLElement | null
+    const els = [bar, card, pager?.classList.contains('pager') ? pager : null].filter(Boolean) as HTMLElement[]
+    els.forEach((e, i) => e.classList.toggle(['gmax-bar', 'gmax-card', 'gmax-pager'][i], max))
+    document.body.classList.toggle('gmax', max)
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setMax(false) }
+    if (max) window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [max])
   const excel = () => {
     const table = ref.current?.nextElementSibling?.querySelector('table')
     if (!table) return
@@ -65,7 +75,7 @@ export function GridBar({ total, picked, children, name }: { total?: number; pic
   return (
     <div className="grid-bar" ref={ref}>
       <div className="tabs"><span>데이터<em>총 {total ?? cnt}건{picked ? ` · 선택 ${picked}건` : ''}</em></span></div>
-      <div className="btns">{children}<GridTools name={name} anchor={ref} onCount={setCnt} /><button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
+      <div className="btns">{children}<GridTools name={name} anchor={ref} onCount={setCnt} /><button className="btn" onClick={excel}><Icon name="download" />엑셀</button><button className={`btn ${max ? 'on-filter' : ''}`} onClick={() => setMax(!max)} title={max ? '원래 크기 (Esc)' : '그리드만 화면 가득 보기'}>{max ? '⤡ 원래 크기' : '⤢ 크게 보기'}</button></div>
     </div>
   )
 }
@@ -74,4 +84,17 @@ export function GridBar({ total, picked, children, name }: { total?: number; pic
 export function InspBadge({ p }: { p?: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'> }) {
   if (!p) return <Badge v="전수" t="blue" />
   return <span title={inspLabel(p)}><Badge v={p.insp === '샘플' ? `샘플 ${p.sampleRate}%` : p.insp} t={p.insp === '전수' ? 'blue' : p.insp === '샘플' ? 'amber' : 'gray'} /></span>
+}
+
+/** 왼쪽 목록 패널 접기·펼치기 (.split 첫 자식으로 넣음, 화면별 기억) */
+export function SplitToggle({ name, label }: { name: string; label: string }) {
+  const key = `fold:${name}`
+  const [fold, setFold] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
+  const flip = () => { const v = !fold; setFold(v); try { localStorage.setItem(key, v ? '1' : '0') } catch { /* 무시 */ } }
+  return (
+    <button className={`split-tog ${fold ? 'folded' : ''}`} onClick={flip} title={fold ? `${label} 펼치기` : `${label} 숨기기 (그리드 넓게 보기)`}>
+      <span className="st-arrow">{fold ? '»' : '«'}</span>
+      {fold && <span className="st-label">{label}</span>}
+    </button>
+  )
 }

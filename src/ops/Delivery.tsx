@@ -7,7 +7,7 @@ import { ENGINEERS, INSTALL_STEPS, type AsTicket } from './model'
 import { useOps } from './store'
 import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
 import { useAttach } from '../attach/store'
-import { Empty, GridBar, Kpi, ProjectSelect, Progress, num, useChecks } from './ui'
+import { Empty, GridBar, Kpi, ProjectSelect, Progress, num, useChecks, SplitToggle } from './ui'
 
 /** 출하 관리: FAT 합격 호기만 출하 지시 → 출하 완료 시 설치 건 자동 생성 */
 export function ShipScreen() {
@@ -86,6 +86,7 @@ export function InstallScreen() {
     <div className="screen">
       <PageHead crumb="출하·설치" title="설치·시운전" desc="현장 설치 단계를 체크하며 진척을 관리합니다. 모든 단계가 끝나면 고객 인수 확인을 받고, 전 호기가 인수되면 프로젝트가 완료되고 잔금 청구가 열립니다." />
       <div className="split">
+        <SplitToggle name="install" label="설치 목록" />
         <div className="list-panel">
           {o.installs.map((x) => {
             const n = INSTALL_STEPS.filter((st) => x.steps[st]).length

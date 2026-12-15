@@ -1,3 +1,4 @@
+import { SplitToggle } from '../ops/ui'
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import readXlsxFile from 'read-excel-file/browser'
 import { Icon } from '../Icon'
@@ -208,6 +209,7 @@ export default function BomEditor() {
         {!editing && unit?.state === '작업중' && <button className="btn" disabled={!filled.length} onClick={() => setShowRelease(true)}><Icon name="send" />배포 요청</button>}
       </PageHead>
       <div className="split">
+        <SplitToggle name="bom" label="프로젝트·Unit" />
         <ProjectTree sel={sel} onSel={(x) => { if (editing && dirty && !window.confirm?.('저장하지 않은 수정 내용이 있습니다. 이동할까요?')) return; setSel(x) }} />
         <div className="content-card">
           {!unit ? (<>

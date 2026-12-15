@@ -1,3 +1,4 @@
+import { SplitToggle } from '../ops/ui'
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { ME, fmt, poAmount } from './model'
@@ -29,6 +30,7 @@ export default function ApprovalBox() {
     <div className="screen">
       <PageHead crumb="결재" title="결재함" desc="발주 품의, BOM 배포, 설계변경(ECO) 결재를 한곳에서 처리합니다. 그룹웨어(예: 아마란스) 연동 전까지 자체 결재로 동작합니다. 목업에서는 현재 결재자 대신 승인·반려할 수 있습니다." />
       <div className="split">
+        <SplitToggle name="approval" label="결재 문서" />
         <div className="list-panel">
           <div className="seg full">{([['todo', '결재 대기'], ['mine', '상신함'], ['done', '완료']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l} <em>{lists[k].length}</em></button>)}</div>
           {list.map((a) => (

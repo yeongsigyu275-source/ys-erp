@@ -1,4 +1,4 @@
-import { GridBar } from '../ops/ui'
+import { GridBar, SplitToggle } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { ME, fmt, unitQty, type Eco, type EcoItem, type EcoPolicy } from './model'
@@ -110,6 +110,7 @@ export function EcoScreen() {
         {edit && <button className="btn primary" disabled={!eco.items.length} onClick={() => setShowSubmit(true)}><Icon name="send" />결재 상신</button>}
       </PageHead>
       <div className="split">
+        <SplitToggle name="eco" label="ECO 목록" />
         <div className="list-panel">
           {s.ecos.map((e) => (
             <div key={e.no} className={`list-item ${e.no === cur ? 'on' : ''}`} onClick={() => setCur(e.no)}>

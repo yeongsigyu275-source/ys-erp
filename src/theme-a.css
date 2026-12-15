@@ -249,3 +249,29 @@ a, .link { color: var(--navy); }
 .vw-del { border: 0; background: none; color: #999; cursor: pointer; font-size: 15px; padding: 0 10px; }
 .vw-del:hover { color: #D9342B; }
 .pad-s { padding: 8px 10px; }
+
+/* ---------- 왼쪽 목록 접기 ---------- */
+.split { grid-template-columns: 270px 14px minmax(0, 1fr) !important; gap: 0 !important; }
+.split > .split-tog { grid-column: 2; grid-row: 1; }
+.split > :nth-child(2) { grid-column: 1; grid-row: 1; min-width: 0; }
+.split > :nth-child(3) { grid-column: 3; grid-row: 1; min-width: 0; }
+.split:has(> .split-tog.folded) { grid-template-columns: 0 28px minmax(0, 1fr) !important; }
+.split:has(> .split-tog.folded) > :nth-child(2) { display: none; }
+.split-tog { align-self: stretch; margin: 0 3px; border: 1px solid var(--line); background: #F3F5F8; color: #6B7686; cursor: pointer; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; padding-top: 10px; font-size: 13px; }
+.split-tog:hover { background: #E4EAF2; color: var(--navy); }
+.split-tog.folded { margin: 0 6px 0 0; background: #EAF1FB; color: var(--navy); border-color: #C9D8EE; }
+.split-tog .st-label { writing-mode: vertical-rl; font-size: 12.5px; font-weight: 600; letter-spacing: 1px; }
+@media (max-width: 900px) { .split { grid-template-columns: 1fr !important; } .split > * { grid-column: auto !important; grid-row: auto !important; } .split-tog { display: none; } }
+
+/* ---------- 그리드 크게 보기 ---------- */
+.gmax-bar { position: fixed !important; z-index: 80; left: 0; right: 0; top: 0; height: 46px; margin: 0 !important; padding: 6px 12px 0; background: #fff; box-shadow: 0 1px 0 var(--line); }
+.gmax-card { position: fixed !important; z-index: 80; left: 12px; right: 12px; top: 46px; bottom: 46px; margin: 0 !important; overflow: auto; background: #fff; }
+.gmax-pager { position: fixed !important; z-index: 80; left: 12px; right: 12px; bottom: 6px; }
+body.gmax::before { content: ''; position: fixed; inset: 0; background: #fff; z-index: 79; }
+
+/* ---------- 탭 전체 닫기 ---------- */
+.mdi-tabs { overflow: hidden !important; align-items: flex-end; }
+.mdi-tab-list { flex: 1; min-width: 0; display: flex; gap: 0; overflow-x: auto; scrollbar-width: thin; }
+.mdi-close-all { flex: none; align-self: center; margin: 0 0 4px 8px; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 1px solid var(--line); background: #fff; color: #444; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.mdi-close-all:hover:not(:disabled) { border-color: #D9342B; color: #D9342B; }
+.mdi-close-all:disabled { color: #BBB; cursor: default; }

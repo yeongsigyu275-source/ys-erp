@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Modal, PageHead } from '../plm/ui'
 import { STAGES, won, type Milestone } from './model'
 import { phaseProgress, projectCost, useOps } from './store'
-import { Kpi, Progress } from './ui'
+import { Kpi, Progress, SplitToggle } from './ui'
 
 const LINKS: Record<string, [string, string]> = { 설계: ['bom', 'BOM'], 구매: ['postatus', '발주 현황'], 제작: ['wo', '작업지시'], FAT: ['fat', 'FAT'], 출하: ['ship', '출하'], '설치·시운전': ['install', '설치'] }
 
@@ -35,6 +35,7 @@ export function ScheduleScreen() {
         <button className="btn" onClick={() => setEdit(ms.map((m) => ({ ...m })))}><Icon name="edit" />일정 수정</button>
       </PageHead>
       <div className="split">
+        <SplitToggle name="project" label="프로젝트 목록" />
         <div className="list-panel">
           {s.projects.map((x) => {
             const pr = phaseProgress(x.no, o, s)

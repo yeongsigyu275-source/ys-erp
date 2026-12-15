@@ -7,7 +7,7 @@ import { INSPECTORS, type Fat, type FatResult, type Ncr } from './model'
 import { useOps } from './store'
 import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
 import { useAttach } from '../attach/store'
-import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
+import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks, SplitToggle } from './ui'
 
 /** 수입검사: 입고분 합격/불합격 판정 → 합격분만 재고 반영, 불량은 부적합(NCR) 자동 등록 */
 export function IqcScreen() {
@@ -33,6 +33,7 @@ export function IqcScreen() {
     <div className="screen">
       <PageHead crumb="품질" title="수입검사" desc="입고된 자재를 도면 기준으로 검사합니다. 합격 수량만 재고로 들어가고, 불량 수량은 부적합 보고서(NCR)가 자동으로 만들어집니다. 가공품은 도면 아이콘으로 바로 도면을 열 수 있습니다." />
       <div className="split">
+        <SplitToggle name="iqc" label="검사 대상" />
         <div className="list-panel">
           <div className="seg full"><button className={tab === 'wait' ? 'on' : ''} onClick={() => setTab('wait')}>검사 대기 <em>{o.receipts.filter((x) => x.status === '검사대기').length}</em></button><button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>전체</button></div>
           {list.map((x) => (
@@ -98,6 +99,7 @@ export function FatScreen() {
         <button className="btn primary" onClick={() => setShow(true)}><Icon name="plus" />FAT 등록</button>
       </PageHead>
       <div className="split">
+        <SplitToggle name="fat" label="FAT 목록" />
         <div className="list-panel">
           {o.fats.map((x) => (
             <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => setCur(x.no)}>

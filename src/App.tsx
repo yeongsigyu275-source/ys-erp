@@ -77,6 +77,8 @@ export default function App() {
     setActive((a) => (a > i ? a - 1 : a === i ? Math.max(0, i - 1) : a))
   }
 
+  const closeAll = () => { setTabs(['home']); setActive(0) }
+
   const cur = findScreen(tabs[active])!
   const filteredModules = useMemo(() => {
     const q = menuQuery.trim()
@@ -146,17 +148,20 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v1.1 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v1.2 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
             <div className="mdi-tabs">
+              <div className="mdi-tab-list">
               {tabs.map((id, i) => (
                 <div key={id} className={`mdi-tab ${i === active ? 'on' : ''}`} onClick={() => setActive(i)}>
                   <span>{findScreen(id)!.screen.title}</span>
                   {tabs.length > 1 && <button onClick={(e) => { e.stopPropagation(); close(i) }} aria-label="닫기"><Icon name="x" /></button>}
                 </div>
               ))}
+              </div>
+              <button className="mdi-close-all" disabled={tabs.length === 1 && tabs[0] === 'home'} onClick={closeAll} title="열린 화면을 모두 닫고 대시보드만 남깁니다"><Icon name="x" size={13} />전체 닫기</button>
             </div>
             {tabs.map((id, i) => {
               const { module, screen } = findScreen(id)!

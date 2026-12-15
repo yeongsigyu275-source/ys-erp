@@ -6,7 +6,7 @@ import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
 import { receivedQty, useOps } from './store'
 import { EtaCell, useEta } from './eta'
-import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
+import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks, SplitToggle } from './ui'
 
 /** 입고 처리: 발주확정 발주서 기준으로 입고 수량을 등록 → 수입검사 대기 */
 export function ReceiveScreen() {
@@ -49,6 +49,7 @@ export function ReceiveScreen() {
       <div className="search-panel"><div className="search-fields"><Field label="프로젝트"><ProjectSelect all value={pj} onChange={(v) => { setPj(v); setCur(undefined) }} /></Field></div>
         <div className="stat-row compact"><Kpi label="미입고 발주" value={open.length} tone={open.length ? 'warn' : 'good'} /><Kpi label="검사 대기" value={o.receipts.filter((r) => r.status === '검사대기').length} onClick={() => go('iqc')} /></div></div>
       <div className="split">
+        <SplitToggle name="receive" label="발주서 목록" />
         <div className="list-panel">
           {pos.map(({ po, rate }) => (
             <div key={po.no} className={`list-item ${po.no === sel?.po.no ? 'on' : ''}`} onClick={() => pick(po.no)}>
@@ -188,6 +189,7 @@ export function IssueScreen() {
     <div className="screen">
       <PageHead crumb="자재·재고" title="자재 불출" desc="작업지시(Unit)별 BOM 소요량 대비 불출 현황입니다. 재고가 있는 만큼 불출되고, 부족한 품목은 입고·발주로 바로 이동할 수 있습니다." />
       <div className="split">
+        <SplitToggle name="issue" label="작업지시 목록" />
         <div className="list-panel">
           {openWos.map((w) => {
             const pl = pickList(w, s)

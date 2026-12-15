@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { PAY_TERMS, STAFF_SALES, quoteAmount, quoteCost, won, type Invoice, type Quote, type QuoteLine, type QuoteStatus } from './model'
 import { useOps } from './store'
-import { Empty, GridBar, Jump, Kpi, num, useChecks } from './ui'
+import { Empty, GridBar, Jump, Kpi, num, useChecks, SplitToggle } from './ui'
 
 const blankQuote = (customer: string): Omit<Quote, 'no'> => ({ date: TODAY, customer, title: '', equipment: '', qty: 1, validUntil: dateAdd(TODAY, 30), owner: ME, status: '작성중', note: '', lines: [{ name: '', qty: 1, price: 0, cost: 0 }] })
 
@@ -41,6 +41,7 @@ export function QuoteScreen() {
         <Kpi label="수주율 (건수)" value={`${Math.round(counts('수주확정') / Math.max(1, counts('수주확정') + counts('실주')) * 100)}%`} />
       </div>
       <div className="split">
+        <SplitToggle name="quote" label="견적 목록" />
         <div className="list-panel">
           <div className="seg full">{(['', '작성중', '제출', '수주확정', '실주'] as const).map((k) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{k || '전체'}</button>)}</div>
           {list.map((x) => (
