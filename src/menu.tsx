@@ -5,6 +5,7 @@ import DrawingRegister, { DrawingList } from './plm/Drawings'
 import { BomCompare, BomRelease, WhereUsed } from './plm/DesignMisc'
 import { ChangeStatus, EcnScreen, EcoScreen, EcrScreen } from './plm/Change'
 import { PoCreate, PoList, PoStatus, PurchaseBom } from './plm/Purchase'
+import { PoDashScreen } from './ops/PurchaseDash'
 import ApprovalBox from './plm/Approval'
 import { PriceMaster, ProjectUnits, SupplierMaster } from './plm/Masters'
 import { CustomerScreen, HomeScreen } from './ops/Home'
@@ -23,7 +24,7 @@ export const CUSTOM: Record<string, ComponentType> = {
   projunit: ProjectUnits, schedule: ScheduleScreen,
   bom: BomEditor, drawreg: DrawingRegister, drawlist: DrawingList, release: BomRelease, compare: BomCompare, whereused: WhereUsed,
   ecr: EcrScreen, eco: EcoScreen, ecn: EcnScreen, ecstatus: ChangeStatus,
-  mbom: PurchaseBom, pocreate: PoCreate, polist: PoList, postatus: PoStatus,
+  podash: PoDashScreen, mbom: PurchaseBom, pocreate: PoCreate, polist: PoList, postatus: PoStatus,
   receive: ReceiveScreen, stock: StockScreen, issue: IssueScreen, ledger: LedgerScreen,
   wo: WoScreen, worklog: WorkLogScreen, prodboard: ProdBoard,
   iqc: IqcScreen, fat: FatScreen, ncr: NcrScreen,
@@ -47,7 +48,7 @@ export const MODULES: (Module & { screens: MenuScreen[] })[] = [
       cs('ecr', 'ECR 변경 요청', '설계변경'), cs('eco', 'ECO 변경 지시', '설계변경', true), cs('ecn', 'ECN 변경 통보', '설계변경'), cs('ecstatus', '설계변경 현황', '설계변경'),
     ],
   },
-  { id: 'purchase', title: '구매', icon: 'cart', screens: [cs('mbom', '구매 BOM'), cs('pocreate', '발주 생성', undefined, true), cs('polist', '발주서 관리'), cs('postatus', '발주 현황')] },
+  { id: 'purchase', title: '구매', icon: 'cart', screens: [cs('podash', '프로젝트별 발주·입고 현황', undefined, true), cs('mbom', '구매 BOM'), cs('pocreate', '발주 생성', undefined, true), cs('polist', '발주서 관리'), cs('postatus', '발주 현황')] },
   { id: 'stock', title: '자재·재고', icon: 'boxes', screens: [cs('receive', '입고 처리', undefined, true), cs('stock', '재고 현황'), cs('issue', '자재 불출'), cs('ledger', '재고 수불부')] },
   { id: 'prod', title: '생산', icon: 'factory', screens: [cs('wo', '작업지시', undefined, true), cs('worklog', '작업 실적'), cs('prodboard', '생산 현황판')] },
   { id: 'qc', title: '품질', icon: 'shield', screens: [cs('iqc', '수입검사'), cs('fat', 'FAT 출하 전 검사', undefined, true), cs('ncr', '부적합(NCR) 관리')] },
