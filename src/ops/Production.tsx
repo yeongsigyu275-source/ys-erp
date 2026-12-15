@@ -81,13 +81,19 @@ function WoCreate({ onClose, onDone, create }: { onClose: () => void; onDone: (n
 
 /** 작업 실적: 조회 화면 + [실적 등록] 등록 창 */
 export function WorkLogScreen() {
-  const { focus } = usePlm()
+  const { focus, s } = usePlm()
   const { o } = useOps()
+  const [pj, setPj] = useState('')
   const [filter, setFilter] = useState('')
   const [worker, setWorker] = useState('')
   const [reg, setReg] = useState<string | null>(null)
-  useEffect(() => { if (focus.worklog) { setFilter(focus.worklog); setReg(focus.worklog) } }, [focus.worklog])
-  const logs = o.logs.filter((l) => (!filter || l.woNo === filter) && (!worker || l.worker === worker))
+  useEffect(() => { if (focus.worklog) { setPj(''); setFilter(focus.worklog); setReg(focus.worklog) } }, [focus.worklog])
+  const woOf = (no: string) => o.wos.find((w) => w.no === no)
+  const wos = o.wos.filter((w) => !pj || w.projectNo === pj)
+  const logs = o.logs.filter((l) => (!pj || woOf(l.woNo)?.projectNo === pj) && (!filter || l.woNo === filter) && (!worker || l.worker === worker))
+  const hoursOf = (woNos: string[]) => o.logs.filter((l) => woNos.includes(l.woNo) && (!worker || l.worker === worker)).reduce((a, l) => a + l.hours, 0)
+  const woProg = (w: { steps: Record<string, number> }) => Math.round(WO_STEPS.reduce((a, st) => a + (w.steps[st] ?? 0), 0) / WO_STEPS.length)
+  const pjRows = s.projects.map((p) => { const ws = o.wos.filter((w) => w.projectNo === p.no); return { p, ws, hours: hoursOf(ws.map((w) => w.no)), prog: ws.length ? Math.round(ws.reduce((a, w) => a + woProg(w), 0) / ws.length) : 0 } }).filter((r) => r.ws.length)
   const open = o.wos.filter((w) => w.status !== '완료')
   return (
     <div className="screen">
@@ -95,7 +101,8 @@ export function WorkLogScreen() {
         <button className="btn primary" disabled={!open.length} onClick={() => setReg(filter && open.some((w) => w.no === filter) ? filter : open[0]?.no ?? null)}><Icon name="plus" />실적 등록</button>
       </PageHead>
       <div className="search-panel"><div className="search-fields">
-        <Field label="작업지시"><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체</option>{o.wos.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName}</option>)}</select></Field>
+        <Field label="프로젝트"><ProjectSelect all value={pj} onChange={(v) => { setPj(v); if (filter && woOf(filter)?.projectNo !== v && v) setFilter('') }} /></Field>
+        <Field label="작업지시"><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체</option>{wos.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName}</option>)}</select></Field>
         <Field label="작업자"><select value={worker} onChange={(e) => setWorker(e.target.value)}><option value="">전체</option>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
       </div><div className="stat-row compact"><Kpi label="건수" value={logs.length} /><Kpi label="투입 시간" value={`${logs.reduce((a, l) => a + l.hours, 0)}h`} /><Kpi label="노무비" value={`${won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}원`} /></div></div>
       <div className="po-layout">
@@ -103,17 +110,30 @@ export function WorkLogScreen() {
         <GridBar name="작업실적" total={logs.length} />
         <div className="content-card" style={{ minHeight: 0 }}>
           <div className="tbl-wrap"><table className="tbl">
-            <thead><tr><th>일자</th><th>작업지시</th><th>작업자</th><th>공정</th><th className="r">시간</th><th className="r">노무비</th><th>메모</th></tr></thead>
-            <tbody>{logs.map((l) => <tr key={l.id}><td>{l.date}</td><td>{l.woNo}</td><td>{l.worker}</td><td>{l.step}</td><td className="r">{l.hours}</td><td className="r">{won(l.hours * LABOR_RATE)}</td><td>{l.note}</td></tr>)}</tbody>
-            <tfoot><tr><td colSpan={4} className="c">합계</td><td className="r">{logs.reduce((a, l) => a + l.hours, 0)}</td><td className="r">{won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}</td><td /></tr></tfoot>
+            <thead><tr><th>일자</th><th>프로젝트</th><th>작업지시</th><th>작업자</th><th>공정</th><th className="r">시간</th><th className="r">노무비</th><th>메모</th></tr></thead>
+            <tbody>{logs.map((l) => <tr key={l.id}><td>{l.date}</td><td>{woOf(l.woNo)?.projectNo}</td><td>{l.woNo}</td><td>{l.worker}</td><td>{l.step}</td><td className="r">{l.hours}</td><td className="r">{won(l.hours * LABOR_RATE)}</td><td>{l.note}</td></tr>)}</tbody>
+            <tfoot><tr><td colSpan={5} className="c">합계</td><td className="r">{logs.reduce((a, l) => a + l.hours, 0)}</td><td className="r">{won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}</td><td /></tr></tfoot>
           </table>{!logs.length && <Empty>실적이 없습니다.</Empty>}</div>
         </div>
         </div>
-        <div className="content-card scroll" style={{ minHeight: 0 }}><div className="pad">
-          <div className="section-title" style={{ marginTop: 0 }}>작업지시별 공정 진척</div>
-          {o.wos.filter((w) => !filter || w.no === filter).map((w) => (
+        <div className="content-card scroll wl-side" style={{ minHeight: 0 }}><div className="pad">
+          {!pj && !filter && <>
+            <div className="section-title" style={{ marginTop: 0 }}>프로젝트별 노무비·진척</div>
+            <table className="tbl nono"><thead><tr><th>프로젝트</th><th className="r">투입</th><th className="r">노무비</th><th>진척</th></tr></thead>
+              <tbody>{pjRows.map((r) => <tr key={r.p.no} className="click" onClick={() => setPj(r.p.no)}><td><a className="link">{r.p.no}</a> {r.p.name}<div className="muted small">작업지시 {r.ws.length}건</div></td><td className="r">{r.hours}h</td><td className="r">{won(r.hours * LABOR_RATE)}</td><td><Progress v={r.prog} w={70} /></td></tr>)}</tbody>
+              <tfoot><tr><td className="c">합계</td><td className="r">{pjRows.reduce((a, r) => a + r.hours, 0)}h</td><td className="r">{won(pjRows.reduce((a, r) => a + r.hours, 0) * LABOR_RATE)}</td><td /></tr></tfoot>
+            </table>
+          </>}
+          {pj && (() => { const r = pjRows.find((x) => x.p.no === pj); return (
+            <div className="pj-sum">
+              <div className="row-end"><b>{pj} {s.projects.find((p) => p.no === pj)?.name}</b><a className="link small" onClick={() => { setPj(''); setFilter('') }}>전체 보기</a></div>
+              <div className="pj-sum-kpi"><div><span>작업지시</span><b>{r?.ws.length ?? 0}건</b></div><div><span>투입 공수</span><b>{r?.hours ?? 0}h</b></div><div><span>노무비 합계</span><b>{won((r?.hours ?? 0) * LABOR_RATE)}원</b></div></div>
+              <div className="pj-sum-prog"><span>전체 공정 진척</span><Progress v={r?.prog ?? 0} w={200} /></div>
+            </div>) })()}
+          {(pj || filter) && <div className="section-title">작업지시별 공정 진척</div>}
+          {(pj || filter) && wos.filter((w) => !filter || w.no === filter).map((w) => (
             <div key={w.no} className="mt">
-              <div className="row-end"><b>{w.no} {w.unitName}</b><Badge v={w.status} /></div>
+              <div className="row-end"><b>{w.no} {w.unitName}</b><span className="wo-cost"><span className="muted small">{hoursOf([w.no])}h · {won(hoursOf([w.no]) * LABOR_RATE)}원</span><Badge v={w.status} /></span></div>
               <table className="tbl"><tbody>{WO_STEPS.map((s) => <tr key={s}><td>{s}</td><td><Progress v={w.steps[s] ?? 0} w={160} /></td></tr>)}</tbody></table>
             </div>
           ))}

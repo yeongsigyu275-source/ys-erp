@@ -275,3 +275,14 @@ body.gmax::before { content: ''; position: fixed; inset: 0; background: #fff; z-
 .mdi-close-all { flex: none; align-self: center; margin: 0 0 4px 8px; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 1px solid var(--line); background: #fff; color: #444; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
 .mdi-close-all:hover:not(:disabled) { border-color: #D9342B; color: #D9342B; }
 .mdi-close-all:disabled { color: #BBB; cursor: default; }
+
+/* ---------- 작업 실적 프로젝트 요약 ---------- */
+.pj-sum { border: 1px solid var(--line); border-top: 2px solid var(--navy); padding: 10px 12px; background: #FAFBFD; }
+.pj-sum-kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+.pj-sum-kpi div { border: 1px solid #E3E7ED; background: #fff; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.pj-sum-kpi span, .pj-sum-prog span { font-size: 11.5px; color: #666; }
+.pj-sum-kpi b { font-size: 15px; }
+.pj-sum-prog { display: flex; align-items: center; gap: 10px; }
+.po-layout:has(> .wl-side) { grid-template-columns: minmax(0, 1fr) 400px; }
+.wo-cost { display: inline-flex; gap: 6px; align-items: center; }
+.pj-sum-kpi b { font-size: 14px; white-space: nowrap; }

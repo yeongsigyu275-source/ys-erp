@@ -148,7 +148,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v1.2 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v1.3 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
