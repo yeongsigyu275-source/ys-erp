@@ -1,3 +1,4 @@
+import { GridBar } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { ETA_REASONS, ME, SUPPLIERS, TODAY, dateAdd, dateDiff, fmt, lineEta, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
@@ -41,6 +42,7 @@ export function PurchaseBom() {
         <div className="stat-row compact"><div className="stat"><span>품목</span><b>{rows.length}</b></div><div className={`stat ${empty ? 'bad' : ''}`}><span>업체 미정</span><b>{empty}</b></div></div>
       </div>
       {units.length > released.length && <div className="banner info">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</div>}
+      <GridBar name="구매 BOM" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격</th><th>재질</th><th className="c">조달</th><th className="r">Unit당</th><th>공급업체</th><th className="r">단가</th><th className="c">사급/자급</th><th>설변</th></tr></thead>
@@ -163,6 +165,7 @@ export function PoCreate() {
       {blocked.length > 0 && <div className="banner warn">배포되지 않은 Unit은 발주할 수 없습니다: {blocked.map((u) => `${u.code} ${u.name}(${u.state})`).join(', ')}. <a className="link" onClick={() => go('release')}>BOM 배포로 이동</a></div>}
 
       <div className="po-layout">
+        <div className="po-left"><GridBar name="발주 생성" />
         <div className="content-card">
           <div className="card-head"><b>발주 대상 {shown.length}건</b><span className="muted">선택 {picked.length}건 · {fmt(picked.reduce((a, t) => a + t.amount, 0))}원</span></div>
           <div className="tbl-wrap">
@@ -182,6 +185,7 @@ export function PoCreate() {
               </tbody>
             </table>
           </div>
+        </div>
         </div>
         <div className="po-side">
           <div className="side-card">
@@ -301,6 +305,7 @@ export function PoList() {
         <Field label="프로젝트"><select value={pj} onChange={(e) => setPj(e.target.value)}><option value="">전체</option>{s.projects.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name}</option>)}</select></Field>
       </div></div>
       <div className="po-layout">
+        <div className="po-left"><GridBar name="발주서 관리" />
         <div className="content-card"><div className="tbl-wrap">
           <table className="tbl">
             <thead><tr><th /><th>발주번호</th><th>발주일</th><th>공급업체</th><th>프로젝트</th><th>기준</th><th className="r">품목</th><th className="r">금액</th><th>납기</th><th className="c">상태</th><th>품의</th></tr></thead>
@@ -313,6 +318,7 @@ export function PoList() {
               </tr>))}</tbody>
           </table>
         </div></div>
+        </div>
         <div className="po-side wide">
           {po ? (
             <div className="side-card po-doc">
@@ -379,6 +385,7 @@ export function PoStatus() {
   return (
     <div className="screen">
       <PageHead crumb="구매" title="발주 현황" desc="프로젝트·Unit별로 BOM 대비 발주 진행률, 발주 금액과 예상 재료비를 봅니다." />
+      <GridBar name="발주 현황" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>프로젝트</th><th>Unit</th><th className="c">BOM</th><th className="r">품목</th><th className="r">발주완료</th><th style={{ width: 160 }}>발주율</th><th className="r">확정 발주서</th><th className="r">진행 중</th><th className="r">발주 금액</th><th className="r">예상 재료비</th><th /></tr></thead>

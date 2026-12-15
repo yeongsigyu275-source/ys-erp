@@ -1,3 +1,4 @@
+import { GridBar } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { unitKey, unitQty, type BomLine } from './model'
@@ -24,6 +25,7 @@ export function BomRelease() {
       <div className="search-panel"><div className="search-fields">
         <Field label="프로젝트"><select value={pj} onChange={(e) => setPj(e.target.value)}><option value="">전체</option>{s.projects.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name}</option>)}</select></Field>
       </div></div>
+      <GridBar name="BOM 배포" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>프로젝트</th><th>Unit</th><th>Unit명</th><th>설계</th><th className="c">상태</th><th className="c">버전</th><th className="r">품목 수</th><th>도면 매칭률</th><th>배포일</th><th>결재</th><th /></tr></thead>
@@ -128,6 +130,7 @@ export function WhereUsed() {
         <Field label="품번 / 품명 / 형번" wide><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="2글자 이상 입력" autoFocus /></Field>
         <div className="chips self-end">예시: {samples.map((x) => <button key={x} className="chip" onClick={() => setQ(x)}>{x}</button>)}</div>
       </div></div>
+      <GridBar name="BOM 역전개" />
       <div className="content-card">
         <div className="card-head"><b>사용처 {hits.length}건</b>{hits.length > 0 && <span className="muted">프로젝트 {new Set(hits.map((h) => h.projectNo)).size}곳 · Unit {new Set(hits.map((h) => h.projectNo + h.unitCode)).size}개</span>}</div>
         <div className="tbl-wrap">

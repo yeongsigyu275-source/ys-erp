@@ -247,3 +247,5 @@ details summary { cursor: pointer; color: #2563c9; font-size: 12.5px; margin-bot
 .ws.done { color: #0b6b1f; } .ws.done i { background: #2f9e44; }
 .modal .content-card { min-height: 220px; max-height: 340px; margin-top: 10px; }
 .modal .dropzone { padding: 16px; }
+.po-left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.po-left > .content-card { flex: 1; }

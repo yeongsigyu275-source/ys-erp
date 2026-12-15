@@ -1,3 +1,4 @@
+import { GridBar } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { ME, fmt, unitQty, type Eco, type EcoItem, type EcoPolicy } from './model'
@@ -34,6 +35,7 @@ export function EcrScreen() {
       <div className="search-panel"><div className="search-fields">
         <Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value)}><option value="">전체</option>{['접수', '검토중', 'ECO전환', '반려'].map((x) => <option key={x}>{x}</option>)}</select></Field>
       </div></div>
+      <GridBar name="ECR" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>ECR 번호</th><th>요청일</th><th>요청자</th><th>부서</th><th>프로젝트-Unit</th><th>품번</th><th>사유</th><th>요청 내용</th><th className="c">첨부</th><th className="c">상태</th><th /></tr></thead>
@@ -216,6 +218,7 @@ export function ChangeStatus() {
   return (
     <div className="screen">
       <PageHead crumb="설계·개발 › 설계변경" title="설계변경 현황" desc="프로젝트·Unit별 ECR·ECO 건수와 미처리 항목을 한눈에 봅니다." />
+      <GridBar name="설계변경 현황" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>프로젝트</th><th>Unit</th><th className="r">ECR</th><th className="r">미처리 ECR</th><th className="r">ECO</th><th className="r">결재중 ECO</th><th className="r">BOM 버전</th><th className="r">설변 줄</th></tr></thead>

@@ -3,8 +3,7 @@ import { Icon } from '../Icon'
 import { usePlm } from '../plm/store'
 import { inspLabel, type PriceInfo } from '../plm/model'
 import { Badge } from '../plm/ui'
-import { ColumnPicker } from './ColumnPicker'
-import { Pager } from './Pager'
+import { GridTools, cellLabel } from './grid'
 
 export const Progress = ({ v, w = 90 }: { v: number; w?: number }) => (
   <span className="pct prog" style={{ width: w }}><span className="pct-bar"><i style={{ width: `${Math.min(100, v)}%`, background: v >= 100 ? '#1f9d55' : undefined }} /></span><span>{v}%</span></span>
@@ -52,21 +51,21 @@ export function useChecks(keys: string[]) {
 }
 
 /** 그리드 위 줄: 데이터 탭(총·선택 건수) + 버튼 묶음(엑셀 포함) */
-export function GridBar({ total, picked, children, name }: { total: number; picked?: number; children?: ReactNode; name: string }) {
+export function GridBar({ total, picked, children, name }: { total?: number; picked?: number; children?: ReactNode; name: string }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [cnt, setCnt] = useState(0)
   const excel = () => {
     const table = ref.current?.nextElementSibling?.querySelector('table')
     if (!table) return
-    const rows = [...table.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('th,td')].filter((c) => !c.classList.contains('ck') && (c as HTMLElement).style.display !== 'none').map((c) => `"${(c.textContent ?? '').replace(/"/g, '""').trim()}"`).join(','))
+    const rows = [...table.querySelectorAll('tr')].filter((tr) => (tr as HTMLElement).dataset.f !== '0').map((tr) => [...tr.querySelectorAll('th,td')].filter((c) => !c.classList.contains('ck') && (c as HTMLElement).style.display !== 'none').map((c) => `"${((c.tagName === 'TH' ? cellLabel(c as HTMLElement) : c.textContent) ?? '').replace(/"/g, '""').trim()}"`).join(','))
     const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob); a.download = `${name}.csv`; a.click()
   }
   return (
     <div className="grid-bar" ref={ref}>
-      <div className="tabs"><span>데이터<em>총 {total}건{picked ? ` · 선택 ${picked}건` : ''}</em></span></div>
-      <div className="btns">{children}<ColumnPicker name={name} /><button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
-      <Pager name={name} anchor={ref} />
+      <div className="tabs"><span>데이터<em>총 {total ?? cnt}건{picked ? ` · 선택 ${picked}건` : ''}</em></span></div>
+      <div className="btns">{children}<GridTools name={name} anchor={ref} onCount={setCnt} /><button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
     </div>
   )
 }

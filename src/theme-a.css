@@ -214,3 +214,38 @@ a, .link { color: var(--navy); }
 .pager .pg-nav button:disabled { color: #BBB; cursor: default; }
 .pager .pg-size { position: absolute; right: 10px; display: flex; gap: 6px; align-items: center; color: #555; }
 .pager .pg-size select { height: 26px; border: 1px solid var(--line); padding: 0 4px; }
+
+/* ---------- 정렬·열 필터·보기 ---------- */
+.tbl th.sortable { cursor: pointer; user-select: none; position: relative; padding-right: 22px; }
+.tbl th.sortable:hover { background: #E4EAF2; }
+.tbl th .gh { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 1px; }
+.tbl th .gh-sort { font-style: normal; font-size: 9px; color: var(--navy); }
+.tbl th .gh-sort sub { font-size: 8px; }
+.tbl th .gh-f { display: inline-flex; padding: 2px; color: #A3ABB8; opacity: 0; border-radius: 2px; }
+.tbl th:hover .gh-f, .tbl th .gh-f.on { opacity: 1; }
+.tbl th .gh-f:hover { background: #fff; color: var(--navy); }
+.tbl th .gh-f.on { color: #fff; background: var(--navy); }
+.gt-chips { display: inline-flex; gap: 4px; margin-right: 4px; align-items: center; }
+.gt-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; background: #EAF1FB; color: var(--navy); border: 1px solid #C9D8EE; padding: 2px 4px 2px 8px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gt-chip button { border: 0; background: none; color: var(--navy); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 3px; }
+.pg-filtered { font-style: normal; color: var(--navy); }
+.filter-pop { width: 280px; }
+.fp-sort { display: flex; gap: 6px; padding: 8px 10px; border-bottom: 1px solid #EEF1F5; }
+.fp-sort .btn { flex: 1; justify-content: center; }
+.fp-mode { display: flex; gap: 14px; padding: 7px 10px 0; font-size: 12.5px; }
+.fp-mode label { display: flex; gap: 4px; align-items: center; }
+.fp-range { display: flex; gap: 6px; align-items: center; padding: 10px; }
+.fp-range input { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--line); padding: 0 6px; }
+.fp-search { padding: 8px 10px 0; }
+.fp-search input, .vw-name { width: 100%; height: 28px; border: 1px solid var(--line); padding: 0 8px; box-sizing: border-box; }
+.filter-pop .cp-list label { justify-content: flex-start; }
+.fp-v { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.views-pop { width: 300px; }
+.views-pop .cp-foot { flex-direction: column; gap: 6px; align-items: stretch; }
+.vw { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; border: 0; background: none; text-align: left; padding: 6px 10px; cursor: pointer; font-size: 12.5px; }
+.vw:hover { background: #F1F6FF; }
+.vw.on, .vw-row.on .vw { color: var(--navy); font-weight: 700; background: #EAF1FB; }
+.vw-row { display: flex; align-items: center; }
+.vw-del { border: 0; background: none; color: #999; cursor: pointer; font-size: 15px; padding: 0 10px; }
+.vw-del:hover { color: #D9342B; }
+.pad-s { padding: 8px 10px; }

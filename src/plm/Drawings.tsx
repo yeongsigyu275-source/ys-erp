@@ -1,3 +1,4 @@
+import { GridBar } from '../ops/ui'
 import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icon'
 import { TODAY, fmt, type DrawKind, type DrawingFile } from './model'
@@ -144,6 +145,7 @@ export function DrawingList() {
           <div className="stat"><span>매칭률</span><b>{all.length ? Math.round((has / all.length) * 100) : 0}%</b></div>
         </div>
       </div>
+      <GridBar name="도면 조회" />
       <div className="content-card">
         <div className="tbl-wrap">
           <table className="tbl">

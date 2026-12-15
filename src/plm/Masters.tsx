@@ -132,6 +132,7 @@ export function SupplierMaster() {
   return (
     <div className="screen">
       <PageHead crumb="구매" title="공급업체 관리" desc="공급업체 기본 정보와 발주 메일 주소, 결제 조건입니다. 결재가 끝난 발주서는 이 주소로 발송됩니다." />
+      <GridBar name="공급업체" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>업체명</th><th>구분</th><th>담당자</th><th>연락처</th><th>발주 메일</th><th>결제 조건</th><th className="r">진행 발주</th><th className="r">발주 금액</th></tr></thead>
