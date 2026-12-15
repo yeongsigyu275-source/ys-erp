@@ -4,6 +4,7 @@ import { usePlm } from '../plm/store'
 import { inspLabel, type PriceInfo } from '../plm/model'
 import { Badge } from '../plm/ui'
 import { ColumnPicker } from './ColumnPicker'
+import { Pager } from './Pager'
 
 export const Progress = ({ v, w = 90 }: { v: number; w?: number }) => (
   <span className="pct prog" style={{ width: w }}><span className="pct-bar"><i style={{ width: `${Math.min(100, v)}%`, background: v >= 100 ? '#1f9d55' : undefined }} /></span><span>{v}%</span></span>
@@ -65,6 +66,7 @@ export function GridBar({ total, picked, children, name }: { total: number; pick
     <div className="grid-bar" ref={ref}>
       <div className="tabs"><span>데이터<em>총 {total}건{picked ? ` · 선택 ${picked}건` : ''}</em></span></div>
       <div className="btns">{children}<ColumnPicker name={name} /><button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
+      <Pager name={name} anchor={ref} />
     </div>
   )
 }

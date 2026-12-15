@@ -204,3 +204,13 @@ a, .link { color: var(--navy); }
 .cp-list label { display: flex; gap: 6px; align-items: center; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
 .cp-list label:hover { background: #F1F6FF; }
 .cp-foot { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-top: 1px solid #EEF1F5; }
+
+/* ---------- 페이지 나누기 ---------- */
+.pager { display: flex; align-items: center; justify-content: center; position: relative; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-top: 0; background: #FAFBFC; font-size: 12.5px; }
+.pager .pg-info { position: absolute; left: 10px; color: #666; }
+.pager .pg-nav { display: flex; gap: 3px; }
+.pager .pg-nav button { min-width: 28px; height: 26px; border: 1px solid var(--line); background: #fff; color: #333; font-size: 12.5px; cursor: pointer; padding: 0 6px; }
+.pager .pg-nav button.on { background: var(--navy); border-color: var(--navy); color: #fff; font-weight: 700; }
+.pager .pg-nav button:disabled { color: #BBB; cursor: default; }
+.pager .pg-size { position: absolute; right: 10px; display: flex; gap: 6px; align-items: center; color: #555; }
+.pager .pg-size select { height: 26px; border: 1px solid var(--line); padding: 0 4px; }
