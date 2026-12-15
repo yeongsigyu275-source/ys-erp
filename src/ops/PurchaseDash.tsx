@@ -93,7 +93,7 @@ function ItemList({ row, kind, onKind, onClose }: { row: { p: { no: string; name
   const list = row.items.filter((i) => match(i, kind))
   const state = (i: Item) => i.got >= i.need && i.need > 0 ? '입고완료' : i.pend ? '검사대기' : i.got > 0 ? '부분입고' : i.ord >= i.need ? '발주완료' : i.ord > 0 ? '부분발주' : '미발주'
   const foot = <>
-    {kind === 'notOrdered' && <button className="btn primary" onClick={() => { onClose(); go('pocreate') }}>발주 생성으로</button>}
+    {kind === 'notOrdered' && <button className="btn primary" onClick={() => { onClose(); go('pocreate', row.p.no) }}>미발주 {list.length}품목 자동 발주 생성 →</button>}
     {kind === 'notReceived' && <button className="btn primary" onClick={() => { onClose(); go('receive', row.p.no) }}>입고 처리로</button>}
     {kind === 'waiting' && <button className="btn primary" onClick={() => { onClose(); go('iqc') }}>수입검사로</button>}
     <button className="btn" onClick={onClose}>닫기</button></>

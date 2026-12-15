@@ -1,4 +1,5 @@
-import { GridBar } from '../ops/ui'
+import { GridBar, Kpi } from '../ops/ui'
+import { useOps } from '../ops/store'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { ETA_REASONS, ME, SUPPLIERS, TODAY, dateAdd, dateDiff, fmt, lineEta, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
@@ -18,8 +19,10 @@ export function PurchaseBom() {
   const [patch, setPatch] = useState<Record<string, Partial<BomLine>>>({})
   const units = s.units.filter((u) => u.projectNo === pj && (!unit || u.code === unit))
   const released = units.filter((u) => u.state === '배포' || u.state === '개정중')
-  const rows = s.bom.filter((l) => l.projectNo === pj && released.some((u) => u.code === l.unitCode) && l.proc !== '조립')
-    .map((l) => ({ ...l, ...patch[l.id] })).filter((l) => !onlyEmpty || !l.supplier || !l.price)
+  const [procF, setProcF] = useState<Proc | ''>('')
+  const base = s.bom.filter((l) => l.projectNo === pj && released.some((u) => u.code === l.unitCode) && l.proc !== '조립')
+    .map((l) => ({ ...l, ...patch[l.id] }))
+  const rows = base.filter((l) => (!onlyEmpty || !l.supplier || !l.price) && (!procF || l.proc === procF))
   const set = (id: string, p: Partial<BomLine>) => setPatch((x) => ({ ...x, [id]: { ...x[id], ...p } }))
   const fillFromMaster = () => {
     const p: Record<string, Partial<BomLine>> = { ...patch }; let n = 0
@@ -39,7 +42,11 @@ export function PurchaseBom() {
           <Field label="Unit"><select value={unit} onChange={(e) => setUnit(e.target.value)}><option value="">전체</option>{s.units.filter((u) => u.projectNo === pj).map((u) => <option key={u.code} value={u.code}>{u.code} {u.name} ({u.state})</option>)}</select></Field>
           <label className="chk self-end"><input type="checkbox" checked={onlyEmpty} onChange={(e) => setOnlyEmpty(e.target.checked)} />업체·단가 빈 줄만</label>
         </div>
-        <div className="stat-row compact"><div className="stat"><span>품목</span><b>{rows.length}</b></div><div className={`stat ${empty ? 'bad' : ''}`}><span>업체 미정</span><b>{empty}</b></div></div>
+        <div className="stat-row compact status-cards">
+          <Kpi label="전체 품목" value={base.length} on={!onlyEmpty && !procF} onClick={() => { setOnlyEmpty(false); setProcF('') }} />
+          {(['가공', '구매', '소재'] as const).map((k) => <Kpi key={k} label={k} value={base.filter((l) => l.proc === k).length} on={procF === k} onClick={() => setProcF(procF === k ? '' : k)} />)}
+          <Kpi label="업체·단가 미정" value={base.filter((l) => !l.supplier || !l.price).length} tone={empty ? 'bad' : 'good'} on={onlyEmpty} onClick={() => setOnlyEmpty(!onlyEmpty)} />
+        </div>
       </div>
       {units.length > released.length && <GuideBanner id="mbom-unreleased">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</GuideBanner>}
       <GridBar name="구매 BOM" />
@@ -65,7 +72,7 @@ interface Target { l: BomLine; need: number; ordered: number; stockUse: number; 
 
 /** ★ 발주 생성: 범위(프로젝트/Unit) + 조건 → 업체별 발주서 일괄 생성 → 품의 상신 */
 export function PoCreate() {
-  const { s, createPOs, go, toast } = usePlm()
+  const { s, focus, createPOs, go, toast } = usePlm()
   const [basis, setBasis] = useState<'프로젝트' | 'Unit'>('Unit')
   const [pj, setPj] = useState('1248')
   const [unit, setUnit] = useState('02')
@@ -74,6 +81,7 @@ export function PoCreate() {
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'supplier' | 'partNo' | 'amount' | 'lead'>('supplier')
   const [onlyRemain, setOnlyRemain] = useState(true)
+  useEffect(() => { if (focus.pocreate) { setPj(focus.pocreate); setBasis('프로젝트'); setOnlyRemain(true) } }, [focus.pocreate])
   const [useStock, setUseStock] = useState(true)
   const [due, setDue] = useState(dateAdd(TODAY, 14))
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
@@ -304,6 +312,7 @@ export function PoList() {
         <Field label="공급업체"><select value={sup} onChange={(e) => setSup(e.target.value)}><option value="">전체</option>{SUP_NAMES.map((n) => <option key={n}>{n}</option>)}</select></Field>
         <Field label="프로젝트"><select value={pj} onChange={(e) => setPj(e.target.value)}><option value="">전체</option>{s.projects.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name}</option>)}</select></Field>
       </div></div>
+      <div className="stat-row compact status-cards">{(['작성중', '결재중', '발주확정', '반려', '취소'] as const).map((k) => <Kpi key={k} label={k} value={s.orders.filter((o) => o.status === k && (!sup || o.supplier === sup) && (!pj || o.projectNo === pj)).length} tone={k === '결재중' ? 'warn' : k === '발주확정' ? 'good' : k === '반려' ? 'bad' : undefined} on={st === k} onClick={() => setSt(st === k ? '' : k)} />)}</div>
       <div className="po-layout">
         <div className="po-left"><GridBar name="발주서 관리" />
         <div className="content-card"><div className="tbl-wrap">
@@ -322,6 +331,7 @@ export function PoList() {
         <div className="po-side wide">
           {po ? (
             <div className="side-card po-doc">
+              <PoTrack po={po} />
               <div className="po-title">발 주 서</div>
               <div className="po-meta"><div><span>발주번호</span><b>{po.no}</b></div><div><span>발주일</span>{po.date}</div><div><span>공급업체</span><b>{po.supplier}</b></div><div><span>납기</span>{po.dueDate}</div><div><span>프로젝트</span>{po.projectNo} {s.projects.find((p) => p.no === po.projectNo)?.name}</div><div><span>기준</span>{po.basis}{po.unitCode ? ` ${po.unitCode}` : ''}</div></div>
               {po.ecoFlag && <div className="banner warn">설계변경 {po.ecoFlag}의 대상 품목이 들어 있습니다. 공급업체에 변경 도면을 보내고 수량·사양을 확인하세요. <a className="link" onClick={() => go('eco', po.ecoFlag)}>ECO 보기</a></div>}
@@ -372,7 +382,8 @@ export function PoList() {
 /** 프로젝트·Unit별 발주 현황 */
 export function PoStatus() {
   const { s, go } = usePlm()
-  const rows = s.units.map((u) => {
+  const [f, setF] = useState<'' | '완료' | '진행' | '미착수' | '배포전'>('')
+  const all = s.units.map((u) => {
     const p = s.projects.find((x) => x.no === u.projectNo)!
     const lines = s.bom.filter((l) => l.projectNo === u.projectNo && l.unitCode === u.code && l.proc !== '조립')
     const total = lines.length
@@ -382,9 +393,15 @@ export function PoStatus() {
     const est = lines.reduce((a, l) => a + unitQty(l, s.bom.filter((x) => x.projectNo === u.projectNo && x.unitCode === u.code)) * p.qty * l.price, 0)
     return { u, p, total, done, rate: total ? Math.round((done / total) * 100) : 0, confirmed: pos.filter((o) => o.status === '발주확정').length, pending: pos.filter((o) => o.status === '결재중' || o.status === '작성중').length, amt, est }
   })
+  const kind = (r: (typeof all)[number]) => (r.u.state !== '배포' && r.u.state !== '개정중' ? '배포전' : r.rate >= 100 ? '완료' : r.rate > 0 ? '진행' : '미착수')
+  const rows = all.filter((r) => !f || kind(r) === f)
   return (
     <div className="screen">
       <PageHead crumb="구매" title="발주 현황" desc="프로젝트·Unit별로 BOM 대비 발주 진행률, 발주 금액과 예상 재료비를 봅니다." />
+      <div className="stat-row compact status-cards">
+        {([['완료', '발주 완료 Unit', 'good'], ['진행', '발주 진행 중', 'warn'], ['미착수', '발주 미착수 (배포됨)', 'bad'], ['배포전', 'BOM 배포 전', undefined]] as const).map(([k, l, tone]) => <Kpi key={k} label={l} value={all.filter((r) => kind(r) === k).length} tone={tone} on={f === k} onClick={() => setF(f === k ? '' : k)} />)}
+        <Kpi label="발주 금액 합계" value={`${(all.reduce((a, r) => a + r.amt, 0) / 1e6).toFixed(1)}백만`} />
+      </div>
       <GridBar name="발주 현황" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
@@ -398,6 +415,25 @@ export function PoStatus() {
             </tr>))}</tbody>
         </table>
       </div></div>
+    </div>
+  )
+}
+
+/** 2안 상세 머리: 발주서 진행 단계 + 금액·입고 요약 */
+function PoTrack({ po }: { po: PurchaseOrder }) {
+  const { o } = useOps()
+  const { go } = usePlm()
+  const rc = o.receipts.filter((r) => r.poNo === po.no)
+  const ord = po.lines.reduce((a, l) => a + l.qty, 0)
+  const got = rc.reduce((a, r) => a + r.lines.reduce((b, l) => b + l.qty, 0), 0)
+  const pass = rc.filter((r) => r.status !== '검사대기').reduce((a, r) => a + r.lines.reduce((b, l) => b + l.qty - l.defect, 0), 0)
+  const steps = ['작성중', '결재중', '발주확정', '입고', '검사완료']
+  const idx = po.status === '반려' || po.status === '취소' ? 1 : got >= ord && ord ? (rc.every((r) => r.status !== '검사대기') ? 5 : 4) : got ? 3 : steps.indexOf(po.status)
+  return (
+    <div className="po-track">
+      <div className="stepper">{steps.map((x, i) => <div key={x} className={i < idx ? 'done' : i === idx ? ((po.status === '반려' || po.status === '취소') ? 'bad' : 'now') : ''}><i>{i < idx ? '✓' : i + 1}</i>{i === 1 && (po.status === '반려' || po.status === '취소') ? po.status : x}</div>)}</div>
+      <div className="mds-amt"><div><span>합계 (VAT 포함)</span><b>{fmt(Math.round(poAmount(po) * 1.1))}</b></div><div><span>입고 수량</span><b className={got < ord ? 'warn' : 'good'}>{got} / {ord}</b></div><div><span>검사 합격</span><b>{pass}</b></div></div>
+      {rc.length > 0 && <div className="muted small">입고: {rc.map((r) => <a key={r.no} className="link" onClick={() => go('receive', po.projectNo)}>{r.no}({r.status}) </a>)}</div>}
     </div>
   )
 }

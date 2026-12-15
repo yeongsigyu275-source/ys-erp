@@ -28,6 +28,7 @@ const TONE: Record<string, string> = {
   작업중: 'blue', 설치중: 'blue', 처리중: 'blue', 진행: 'blue',
   완료: 'green', 인수완료: 'green', 종결: 'green', ECO전환: 'green',
   반려: 'red', 지연: 'red',
+  요청: 'gray', 검토: 'amber', 승인: 'blue', 적용: 'green', 출하지시: 'gray', 운송: 'amber', 설치: 'blue', 인수: 'green',
 }
 const tone = (s: string) => TONE[s] ?? 'gray'
 
@@ -52,7 +53,7 @@ export function CaseViews({ name, items, statuses, lateColumn, listOnOpen, child
 }
 
 function Kanban({ items, statuses, lateColumn }: { items: CaseItem[]; statuses: string[]; lateColumn?: boolean }) {
-  const doneSet = new Set(['완료', '인수완료', '종결', 'ECO전환', '반려'])
+  const doneSet = new Set(['완료', '인수완료', '종결', 'ECO전환', '반려', '적용', '인수'])
   const cols = lateColumn ? [...statuses.filter((s) => !doneSet.has(s)), '지연', ...statuses.filter((s) => doneSet.has(s))] : statuses
   const colOf = (i: CaseItem) => (lateColumn && i.late && !doneSet.has(i.status) ? '지연' : i.status)
   return (

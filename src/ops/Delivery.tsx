@@ -37,6 +37,13 @@ export function ShipScreen() {
           const shp = o.shipments.find((x) => x.projectNo === pj && x.machine === m)
           return <div key={m} className="mc"><b>{m}호기</b><span>FAT {fatOk(m) ? <Badge v="합격" /> : <Badge v="미완료" t="gray" />}</span><span>출하 {shp ? <Badge v={shp.status} /> : <Badge v="미지시" t="gray" />}</span></div>
         })}</div></div>
+      <CaseViews name="ship" statuses={['출하지시', '운송', '설치', '인수']} items={o.shipments.map((x) => {
+        const ins = o.installs.find((y) => y.projectNo === x.projectNo && y.machine === x.machine)
+        const n = ins ? INSTALL_STEPS.filter((st) => ins.steps[st]).length : 0
+        const stage = x.status === '출하대기' ? '출하지시' : !ins || (n === 0 && ins.status !== '인수완료') ? '운송' : ins.status === '인수완료' ? '인수' : '설치'
+        const pr = s.projects.find((y) => y.no === x.projectNo)
+        return { id: x.no, title: `${x.projectNo} ${pr?.name ?? ''} ${x.machine}호기`, sub: `${x.site} · ${x.carrier} ${x.vehicle}`, meta: stage === '설치' ? `설치 ${n}/${INSTALL_STEPS.length}` : stage === '출하지시' ? `예정 ${x.planDate}` : stage === '운송' ? `출하 ${x.shipDate}` : `인수 ${ins?.acceptedBy ?? ''}`, status: stage, progress: stage === '인수' ? 100 : stage === '설치' ? Math.round(n / INSTALL_STEPS.length * 100) : undefined, start: x.planDate, end: ins?.end ?? x.shipDate, owner: ins?.engineer, late: x.status === '출하대기' && x.planDate < TODAY, onOpen: () => (x.status === '출하대기' ? setDone(x.no) : go('install')) }
+      })}>
       <GridBar name="출하목록" total={o.shipments.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
@@ -50,6 +57,7 @@ export function ShipScreen() {
           <tfoot><tr><td /><td colSpan={3} className="c">합계</td><td className="c">{o.shipments.length}대</td><td colSpan={6} className="r">출하완료 {o.shipments.filter((x) => x.status === '출하완료').length} · 대기 {o.shipments.filter((x) => x.status === '출하대기').length}</td><td /></tr></tfoot>
         </table>
       </div></div>
+      </CaseViews>
       {show && (
         <Modal title={`출하 지시 · ${p.no} ${p.name}`} onClose={() => setShow(false)} foot={<><button className="btn" onClick={() => setShow(false)}>취소</button><button className="btn primary" disabled={!f.machine} onClick={() => { const no = createShipment({ projectNo: pj, ...f }); setShow(false); toast(`${no} 출하 지시를 등록했습니다.`) }}>지시 등록</button></>}>
           {!avail.length ? <div className="banner warn">출하할 수 있는 호기가 없습니다. FAT 합격 후 출하 지시를 낼 수 있습니다. <span className="link" onClick={() => { setShow(false); go('fat', pj) }}>FAT로 이동</span></div> : (

@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { STAGES, won, type Customer } from './model'
 import { phaseProgress, useOps } from './store'
-import { GridBar, Kpi, Progress, useChecks } from './ui'
+import { GridBar, Progress, useChecks } from './ui'
 
 const SCENARIO: { title: string; desc: string; to: string; param?: string }[] = [
   { title: '견적 → 수주확정', desc: 'QT-2611-009(한빛전자)를 열어 [수주확정]. 프로젝트·Unit·예산·청구 일정이 자동 생성됩니다.', to: 'quote', param: 'QT-2611-009' },
@@ -43,13 +43,21 @@ export function HomeScreen() {
   return (
     <div className="screen">
       <PageHead crumb="홈" title="대시보드" desc={`${TODAY} 기준 · 수주 → 설계 → 구매 → 제작 → 검사 → 출하·설치 → 정산까지 한 화면에서 봅니다. 모든 숫자와 카드는 눌러서 해당 메뉴로 이동합니다.`} />
-      <div className="stat-row">
-        <Kpi label="진행 프로젝트" value={active.length} onClick={() => go('schedule')} />
-        <Kpi label="수주 잔고" value={`${(backlog / 1e8).toFixed(1)}억`} onClick={() => go('salesorder')} />
-        <Kpi label="미수금" value={`${(ar / 1e8).toFixed(2)}억`} tone={ar ? 'warn' : undefined} onClick={() => go('billing')} />
-        <Kpi label="결재 대기" value={todo[0].n} tone={todo[0].n ? 'warn' : undefined} onClick={() => go('approval')} />
-        <Kpi label="진행 작업지시" value={o.wos.filter((w) => w.status !== '완료').length} onClick={() => go('prodboard')} />
-        <Kpi label="미종결 부적합" value={todo[5].n} tone={todo[5].n ? 'bad' : 'good'} onClick={() => go('ncr')} />
+      <div className="ws-hello"><h2>류영식님, 오늘 처리할 일이 {todo.reduce((a, t) => a + t.n, 0)}건 있습니다</h2><span>{TODAY} 기준 · 카드를 누르면 해당 목록이 그 조건으로 열립니다</span></div>
+      <div className="ws-cards">
+        {([
+          { l: '진행 프로젝트', v: active.length, sub: `납기 30일 이내 ${active.filter((p) => dateDiff(TODAY, p.due) <= 30).length}건`, ico: 'folder', to: 'schedule' },
+          { l: '수주 잔고', v: `${(backlog / 1e8).toFixed(1)}억`, sub: `진행 수주 ${o.orders.filter((x) => x.status === '진행중').length}건`, ico: 'briefcase', to: 'salesorder' },
+          { l: '미수금', v: `${(ar / 1e8).toFixed(2)}억`, sub: `발행 후 미입금 ${o.invoices.filter((i) => i.status === '발행').length}건`, ico: 'coins', to: 'billing', tone: ar ? 'warn' : '' },
+          { l: '결재 대기', v: todo[0].n, sub: '내가 결재할 문서', ico: 'stamp', to: 'approval', tone: todo[0].n ? 'warn' : '' },
+          { l: '진행 작업지시', v: o.wos.filter((w) => w.status !== '완료').length, sub: `납기 지남 ${o.wos.filter((w) => w.status !== '완료' && w.due < TODAY).length}건`, ico: 'factory', to: 'wo', tone: o.wos.filter((w) => w.status !== '완료' && w.due < TODAY).length ? 'bad' : '' },
+          { l: '미종결 부적합', v: todo[5].n, sub: `조치중 ${o.ncrs.filter((n) => n.status === '조치중').length}건`, ico: 'shield', to: 'ncr', tone: todo[5].n ? 'bad' : 'good' },
+        ] as const).map((c) => (
+          <button key={c.l} className={`ws-card ${'tone' in c ? c.tone : ''}`} onClick={() => go(c.to)}>
+            <span className="wc-top">{c.l}<span className="wc-ico"><Icon name={c.ico} size={15} /></span></span>
+            <b>{c.v}</b><small>{c.sub}</small><span className="wc-go">목록 보기 →</span>
+          </button>
+        ))}
       </div>
       <div className="home-grid">
         <div className="content-card" style={{ minHeight: 0 }}>

@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, GuideBanner, Modal, PageHead } from '../plm/ui'
 import { PAY_TERMS, STAFF_SALES, quoteAmount, quoteCost, won, type Invoice, type Quote, type QuoteLine, type QuoteStatus } from './model'
 import { useOps } from './store'
-import { Empty, GridBar, Jump, Kpi, num, useChecks, SplitToggle } from './ui'
+import { Empty, GridBar, Jump, Kpi, MdList, Progress, num, useChecks, SplitToggle } from './ui'
 
 const blankQuote = (customer: string): Omit<Quote, 'no'> => ({ date: TODAY, customer, title: '', equipment: '', qty: 1, validUntil: dateAdd(TODAY, 30), owner: ME, status: '작성중', note: '', lines: [{ name: '', qty: 1, price: 0, cost: 0 }] })
 
@@ -36,22 +36,16 @@ export function QuoteScreen() {
       <PageHead crumb="영업" title="견적 관리" desc="설비 견적을 Unit·항목 단위로 작성하고 예상 원가와 이익률을 함께 봅니다. 제출한 견적을 '수주확정'하면 수주와 프로젝트·Unit이 한 번에 만들어져 설계로 넘어갑니다.">
         <button className="btn primary" onClick={() => setDraft(blankQuote(o.customers[0].name))}><Icon name="plus" />신규 견적</button>
       </PageHead>
-      <div className="stat-row compact">
-        <Kpi label="작성중" value={counts('작성중')} /><Kpi label="제출 (결과 대기)" value={counts('제출')} tone="warn" /><Kpi label="수주확정" value={counts('수주확정')} tone="good" /><Kpi label="실주" value={counts('실주')} tone="bad" />
+      <div className="stat-row compact status-cards">
+        {(['작성중', '제출', '수주확정', '실주'] as const).map((k) => <Kpi key={k} label={k === '제출' ? '제출 (결과 대기)' : k} value={counts(k)} tone={k === '제출' ? 'warn' : k === '수주확정' ? 'good' : k === '실주' ? 'bad' : undefined} on={tab === k} onClick={() => setTab(tab === k ? '' : k)} />)}
         <Kpi label="수주율 (건수)" value={`${Math.round(counts('수주확정') / Math.max(1, counts('수주확정') + counts('실주')) * 100)}%`} />
       </div>
-      <div className="split">
+      <div className="split md2">
         <SplitToggle name="quote" label="견적 목록" />
-        <div className="list-panel">
-          <div className="seg full">{(['', '작성중', '제출', '수주확정', '실주'] as const).map((k) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{k || '전체'}</button>)}</div>
-          {list.map((x) => (
-            <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => setCur(x.no)}>
-              <div className="li-top"><b>{x.no}</b><Badge v={x.status} /></div>
-              <div className="li-title">{x.title}</div>
-              <div className="muted small">{x.customer} · {won(quoteAmount(x))}원</div>
-            </div>
-          ))}
-        </div>
+        <MdList name="견적목록" rows={list} rowKey={(x) => x.no} cur={cur} onPick={setCur} cols={[
+          { h: '견적번호', v: (x) => <b>{x.no}</b> }, { h: '견적일', v: (x) => x.date }, { h: '고객사', v: (x) => x.customer }, { h: '견적명', v: (x) => x.title },
+          { h: '금액(원)', r: true, v: (x) => fmt(quoteAmount(x)) }, { h: '담당', v: (x) => x.owner }, { h: '상태', v: (x) => <Badge v={x.status} /> },
+        ]} />
         {q ? (
           <div className="content-card scroll">
             <div className="pad">
@@ -204,36 +198,53 @@ export function SalesOrderScreen() {
         <button className="btn primary" onClick={() => go('quote')}><Icon name="plus" />견적에서 수주 등록</button>
       </PageHead>
       <div className="stat-row compact"><Kpi label="진행 수주" value={o.orders.filter((x) => x.status === '진행중').length} /><Kpi label="수주 잔고" value={`${won(backlog / 1e6)}백만원`} /><Kpi label="올해 수주 총액" value={`${won(o.orders.reduce((a, x) => a + x.amount, 0) / 1e6)}백만원`} /></div>
+      <div className="md2v">
+      <div className="md-list">
       <GridBar name="수주목록" total={o.orders.length} picked={chk.picked.length} />
-      <div className="content-card"><div className="tbl-wrap">
-        <table className="tbl">
-          <thead><tr>{chk.head}<th>수주번호</th><th>수주일</th><th>고객사</th><th>프로젝트</th><th>설비</th><th className="r">대수</th><th className="r">수주금액</th><th>납기</th><th>PM</th><th className="c">진행 단계</th><th className="r">수금률</th><th className="c">상태</th></tr></thead>
-          <tbody>{o.orders.map((x) => {
-            const pj = s.projects.find((y) => y.no === x.projectNo)
-            const got = o.invoices.filter((i) => i.projectNo === x.projectNo && i.status === '수금완료').reduce((a, i) => a + i.amount, 0)
-            return (
-              <tr key={x.no} className={`click ${x.no === cur ? 'sel' : ''} ${chk.has(x.no) ? 'checked' : ''}`} onClick={() => setCur(x.no)}>
-                {chk.cell(x.no)}<td><Jump to="salesorder" param={x.no}>{x.no}</Jump></td><td>{x.date}</td><td>{x.customer}</td><td><Jump to="schedule" param={x.projectNo}>{x.projectNo} {x.title}</Jump></td><td>{x.equipment}</td><td className="r">{x.qty}</td><td className="r">{fmt(x.amount)}</td><td>{x.due}</td><td>{x.pm}</td>
-                <td className="c">{pj && <Badge v={pj.status} />}</td><td className="r">{Math.round(got / x.amount * 100)}%</td><td className="c"><Badge v={x.status} /></td>
-              </tr>)
-          })}</tbody>
-          <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={3} /><td className="r">{o.orders.reduce((a, x) => a + x.qty, 0)}</td><td className="r">{fmt(o.orders.reduce((a, x) => a + x.amount, 0))}</td><td colSpan={5} className="r">{o.orders.length}건</td></tr></tfoot>
-        </table>
-      </div></div>
-      {so && p && (
-        <div className="content-card" style={{ minHeight: 0, flex: 'none' }}>
-          <div className="pad">
-            <div className="row-end"><b>{so.no} · {so.title}</b><div className="actions">
-              {so.quoteNo && <button className="btn sm" onClick={() => go('quote', so.quoteNo)}>견적 {so.quoteNo}</button>}
-              <button className="btn sm" onClick={() => go('projunit')}>프로젝트·Unit</button>
-              <button className="btn sm" onClick={() => go('bom', `${p.no}-01`)}>설계 BOM</button>
-              <button className="btn sm" onClick={() => go('billing', p.no)}>매출·수금</button>
-              <button className="btn sm" onClick={() => go('cost', p.no)}>원가</button>
-            </div></div>
-            <div className="steps mt">{inv.map((i) => <i key={i.no}>{i.milestone} {i.rate ? `${i.rate}%` : ''} {won(i.amount)}원 · {i.status}</i>)}</div>
+        <div className="content-card"><div className="tbl-wrap">
+          <table className="tbl">
+            <thead><tr>{chk.head}<th>수주번호</th><th>수주일</th><th>고객사</th><th>프로젝트</th><th>설비</th><th className="r">대수</th><th className="r">수주금액</th><th>납기</th><th>PM</th><th className="c">진행 단계</th><th className="r">수금률</th><th className="c">상태</th></tr></thead>
+            <tbody>{o.orders.map((x) => {
+              const pj = s.projects.find((y) => y.no === x.projectNo)
+              const got = o.invoices.filter((i) => i.projectNo === x.projectNo && i.status === '수금완료').reduce((a, i) => a + i.amount, 0)
+              return (
+                <tr key={x.no} className={`click ${x.no === cur ? 'sel' : ''} ${chk.has(x.no) ? 'checked' : ''}`} onClick={() => setCur(x.no)}>
+                  {chk.cell(x.no)}<td><Jump to="salesorder" param={x.no}>{x.no}</Jump></td><td>{x.date}</td><td>{x.customer}</td><td><Jump to="schedule" param={x.projectNo}>{x.projectNo} {x.title}</Jump></td><td>{x.equipment}</td><td className="r">{x.qty}</td><td className="r">{fmt(x.amount)}</td><td>{x.due}</td><td>{x.pm}</td>
+                  <td className="c">{pj && <Badge v={pj.status} />}</td><td className="r">{Math.round(got / x.amount * 100)}%</td><td className="c"><Badge v={x.status} /></td>
+                </tr>)
+            })}</tbody>
+            <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={3} /><td className="r">{o.orders.reduce((a, x) => a + x.qty, 0)}</td><td className="r">{fmt(o.orders.reduce((a, x) => a + x.amount, 0))}</td><td colSpan={5} className="r">{o.orders.length}건</td></tr></tfoot>
+          </table>
+        </div></div>
+      </div>
+      {so && p ? (
+        <aside className="md-side">
+          <div className="mds-head"><div><span>수주</span><b>{so.no}</b></div><Badge v={so.status} /></div>
+          <div className="mds-title">{so.title}</div>
+          <div className="mds-kv">
+            <div><span>고객사</span>{so.customer}</div><div><span>프로젝트</span><Jump to="schedule" param={p.no}>{p.no} {p.name}</Jump></div>
+            <div><span>수주일</span>{so.date}</div><div><span>납기</span>{so.due}</div>
+            <div><span>PM</span>{so.pm}</div><div><span>진행 단계</span><Badge v={p.status} /></div>
           </div>
-        </div>
-      )}
+          <div className="mds-amt"><div><span>수주금액</span><b>{won(so.amount)}원</b></div><div><span>수금</span><b>{won(inv.filter((i) => i.status === '수금완료').reduce((a, i) => a + i.amount, 0))}원</b></div><div><span>미수</span><b className="warn">{won(inv.filter((i) => i.status === '발행').reduce((a, i) => a + i.amount, 0))}원</b></div></div>
+          <div className="mds-sec">청구 일정</div>
+          <div className="mds-steps">{inv.map((i) => <div key={i.no} className={`st-${i.status}`}><i /><span><b>{i.milestone}</b> {i.rate ? `${i.rate}%` : ''} · {won(i.amount)}원</span><em>{i.status === '수금완료' ? `수금 ${i.collectedAt}` : i.status === '발행' ? `발행 ${i.issueDate}` : `예정 ${i.plannedDate}`}</em></div>)}</div>
+          <div className="mds-sec">이력</div>
+          <div className="mds-log">
+            {o.quotes.find((q) => q.no === so.quoteNo) && <div>{o.quotes.find((q) => q.no === so.quoteNo)!.date} 견적 {so.quoteNo} 작성</div>}
+            <div>{so.date} 수주 확정 · 프로젝트 {p.no} 생성</div>
+            {inv.filter((i) => i.issueDate).map((i) => <div key={i.no}>{i.issueDate} {i.milestone} 계산서 발행</div>)}
+            {inv.filter((i) => i.collectedAt).map((i) => <div key={i.no + 'c'}>{i.collectedAt} {i.milestone} 수금</div>)}
+          </div>
+          <div className="mds-actions">
+            {so.quoteNo && <button className="btn sm" onClick={() => go('quote', so.quoteNo)}>견적 {so.quoteNo}</button>}
+            <button className="btn sm" onClick={() => go('bom', `${p.no}-01`)}>설계 BOM</button>
+            <button className="btn sm" onClick={() => go('cost', p.no)}>원가</button>
+            <button className="btn sm primary" onClick={() => go('billing', p.no)}>매출·수금</button>
+          </div>
+        </aside>
+      ) : <aside className="md-side"><Empty>수주를 선택하세요.</Empty></aside>}
+      </div>
     </div>
   )
 }
@@ -244,6 +255,7 @@ export function BillingScreen() {
   const { o, issueInvoice, collect } = useOps()
   const [pj, setPj] = useState(focus.billing ?? '')
   const [st, setSt] = useState<Invoice['status'] | ''>('')
+  const [cur, setCur] = useState<string>()
   useEffect(() => { if (focus.billing) setPj(focus.billing) }, [focus.billing])
   const rows = o.invoices.filter((i) => (!pj || i.projectNo === pj) && (!st || i.status === st)).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
   const sum = (f: (i: Invoice) => boolean) => o.invoices.filter((i) => (!pj || i.projectNo === pj) && f(i)).reduce((a, i) => a + i.amount, 0)
@@ -264,13 +276,15 @@ export function BillingScreen() {
           <Field label="프로젝트"><select value={pj} onChange={(e) => setPj(e.target.value)}><option value="">전체</option>{o.orders.map((x) => <option key={x.projectNo} value={x.projectNo}>{x.projectNo} {x.title}</option>)}</select></Field>
           <Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as Invoice['status'] | '')}><option value="">전체</option><option>청구예정</option><option>발행</option><option>수금완료</option></select></Field>
         </div>
-        <div className="stat-row compact">
-          <Kpi label="청구 예정" value={`${won(sum((i) => i.status === '청구예정') / 1e6)}백만`} />
-          <Kpi label="미수금 (발행 후 미입금)" value={`${won(sum((i) => i.status === '발행') / 1e6)}백만`} tone="warn" />
-          <Kpi label="수금 완료" value={`${won(sum((i) => i.status === '수금완료') / 1e6)}백만`} tone="good" />
+        <div className="stat-row compact status-cards">
+          <Kpi label="청구 예정" value={`${won(sum((i) => i.status === '청구예정') / 1e6)}백만`} on={st === '청구예정'} onClick={() => setSt(st === '청구예정' ? '' : '청구예정')} />
+          <Kpi label="미수금 (발행 후 미입금)" value={`${won(sum((i) => i.status === '발행') / 1e6)}백만`} tone="warn" on={st === '발행'} onClick={() => setSt(st === '발행' ? '' : '발행')} />
+          <Kpi label="수금 완료" value={`${won(sum((i) => i.status === '수금완료') / 1e6)}백만`} tone="good" on={st === '수금완료'} onClick={() => setSt(st === '수금완료' ? '' : '수금완료')} />
         </div>
       </div>
       {due.length > 0 && <div className="banner warn">청구일이 지난 미발행 건이 {due.length}건 있습니다: {due.map((i) => `${i.projectNo} ${i.milestone}`).join(', ')}</div>}
+      <div className="md2v">
+      <div className="md-list">
       <GridBar name="매출수금" total={rows.length} picked={chk.picked.length}>
         <button className="btn" disabled={!pickedInv.some((i) => i.status === '청구예정')} onClick={() => bulk('청구예정')}>선택 계산서 발행</button>
         <button className="btn" disabled={!pickedInv.some((i) => i.status === '발행')} onClick={() => bulk('발행')}>선택 수금 등록</button>
@@ -279,15 +293,46 @@ export function BillingScreen() {
         <table className="tbl">
           <thead><tr>{chk.head}<th>청구번호</th><th>프로젝트</th><th>고객사</th><th>구분</th><th className="r">비율</th><th className="r">공급가액</th><th className="r">부가세</th><th>청구 예정일</th><th>발행일</th><th>수금일</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((i) => (
-            <tr key={i.no} className={`${i.status === '청구예정' && i.plannedDate <= TODAY ? 'blocked' : ''} ${chk.has(i.no) ? 'checked' : ''}`}>
+            <tr key={i.no} onClick={() => setCur(i.no)} className={`click ${i.no === cur ? 'sel' : ''} ${i.status === '청구예정' && i.plannedDate <= TODAY ? 'blocked' : ''} ${chk.has(i.no) ? 'checked' : ''}`}>
               {chk.cell(i.no)}<td>{i.no}</td><td>{i.projectNo}</td><td>{i.customer}</td><td>{i.milestone}</td><td className="r">{i.rate ? `${i.rate}%` : '-'}</td><td className="r">{fmt(i.amount)}</td><td className="r">{fmt(i.amount * 0.1)}</td><td>{i.plannedDate}</td><td>{i.issueDate ?? ''}</td><td>{i.collectedAt ?? ''}</td>
               <td className="c"><Badge v={i.status} /></td>
-              <td>{i.status === '청구예정' && <button className="btn sm" onClick={() => { issueInvoice(i.no); toast(`${i.no} 전자세금계산서를 발행했습니다 (공급가 ${won(i.amount)}원).`) }}>계산서 발행</button>}
+              <td onClick={(e) => e.stopPropagation()}>{i.status === '청구예정' && <button className="btn sm" onClick={() => { issueInvoice(i.no); toast(`${i.no} 전자세금계산서를 발행했습니다 (공급가 ${won(i.amount)}원).`) }}>계산서 발행</button>}
                 {i.status === '발행' && <button className="btn sm primary" onClick={() => { collect(i.no); toast(`${i.no} 수금 ${won(i.amount * 1.1)}원을 등록했습니다.`) }}>수금 등록</button>}</td>
             </tr>))}</tbody>
           <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{fmt(rows.reduce((a, i) => a + i.amount, 0))}</td><td className="r">{fmt(rows.reduce((a, i) => a + i.amount * 0.1, 0))}</td><td colSpan={5} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
+      </div>
+      <BillSide no={cur ?? rows[0]?.no} />
+      </div>
     </div>
+  )
+}
+
+/** 매출·수금 상세 패널 (2안): 선택한 청구 건의 프로젝트 금액·청구 일정·이력 */
+function BillSide({ no }: { no?: string }) {
+  const { go } = usePlm()
+  const { o } = useOps()
+  const i = o.invoices.find((x) => x.no === no)
+  if (!i) return <aside className="md-side"><Empty>청구 건을 선택하세요.</Empty></aside>
+  const so = o.orders.find((x) => x.projectNo === i.projectNo)
+  const all = o.invoices.filter((x) => x.projectNo === i.projectNo)
+  const got = all.filter((x) => x.status === '수금완료').reduce((a, x) => a + x.amount, 0)
+  const total = so?.amount ?? all.reduce((a, x) => a + x.amount, 0)
+  return (
+    <aside className="md-side">
+      <div className="mds-head"><div><span>청구</span><b>{i.no}</b></div><Badge v={i.status} /></div>
+      <div className="mds-title">{i.projectNo} {so?.title} · {i.milestone}</div>
+      <div className="mds-amt"><div><span>공급가액</span><b>{won(i.amount)}원</b></div><div><span>부가세</span><b>{won(i.amount * 0.1)}원</b></div><div><span>합계</span><b>{won(i.amount * 1.1)}원</b></div></div>
+      <div className="mds-kv">
+        <div><span>고객사</span>{i.customer}</div><div><span>청구 비율</span>{i.rate ? `${i.rate}%` : '-'}</div>
+        <div><span>청구 예정일</span>{i.plannedDate}</div><div><span>발행일</span>{i.issueDate ?? '-'}</div>
+      </div>
+      <div className="mds-sec">프로젝트 수금률 <em>{won(got)} / {won(total)}원</em></div>
+      <Progress v={Math.round(got / Math.max(1, total) * 100)} w={300} />
+      <div className="mds-sec">청구 일정</div>
+      <div className="mds-steps">{all.map((x) => <div key={x.no} className={`st-${x.status} ${x.no === i.no ? 'cur' : ''}`}><i /><span><b>{x.milestone}</b> {x.rate ? `${x.rate}%` : ''} · {won(x.amount)}원</span><em>{x.status === '수금완료' ? `수금 ${x.collectedAt}` : x.status === '발행' ? `발행 ${x.issueDate}` : `예정 ${x.plannedDate}`}</em></div>)}</div>
+      <div className="mds-actions">{so && <button className="btn sm" onClick={() => go('salesorder', so.no)}>수주 {so.no}</button>}<button className="btn sm" onClick={() => go('cost', i.projectNo)}>원가</button></div>
+    </aside>
   )
 }

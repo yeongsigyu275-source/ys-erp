@@ -15,7 +15,9 @@ export function ScheduleScreen() {
   const { o, setSchedule } = useOps()
   const [pj, setPj] = useState(focus.schedule ?? '1251')
   const [edit, setEdit] = useState<Milestone[] | null>(null)
-  useEffect(() => { if (focus.schedule) setPj(focus.schedule) }, [focus.schedule])
+  const [view, setViewRaw] = useState<'간트' | '상세'>(() => { try { return localStorage.getItem('sched-view') === '상세' ? '상세' : '간트' } catch { return '간트' } })
+  const setView = (v: '간트' | '상세') => { setViewRaw(v); try { localStorage.setItem('sched-view', v) } catch { /* 무시 */ } }
+  useEffect(() => { if (focus.schedule) { setPj(focus.schedule); setViewRaw('상세') } }, [focus.schedule])
   const p = s.projects.find((x) => x.no === pj) ?? s.projects[0]
   const ms = o.schedules[p.no] ?? []
   const prog = phaseProgress(p.no, o, s)
@@ -32,9 +34,14 @@ export function ScheduleScreen() {
   return (
     <div className="screen">
       <PageHead crumb="프로젝트" title="프로젝트 일정·진척" desc="수주 시 만들어진 기본 일정(설계→구매→제작→FAT→출하→설치)과 실제 진척입니다. 진척률은 BOM 배포·입고·작업 실적·FAT·출하·설치 데이터에서 자동으로 계산됩니다.">
-        <button className="btn" onClick={() => setEdit(ms.map((m) => ({ ...m })))}><Icon name="edit" />일정 수정</button>
+        {view === '상세' && <button className="btn" onClick={() => setEdit(ms.map((m) => ({ ...m })))}><Icon name="edit" />일정 수정</button>}
       </PageHead>
-      <div className="split">
+      <div className="view-switch" role="tablist" aria-label="보기 전환">
+        {(['간트', '상세'] as const).map((v) => <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>{v === '간트' ? '전체 간트' : '프로젝트 상세'}</button>)}
+        <span className="vs-count">{s.projects.length}개 프로젝트</span>
+      </div>
+      {view === '간트' && <PortfolioGantt onOpen={(no) => { setPj(no); setView('상세') }} />}
+      {view === '상세' && <div className="split">
         <SplitToggle name="project" label="프로젝트 목록" />
         <div className="list-panel">
           {s.projects.map((x) => {
@@ -85,7 +92,7 @@ export function ScheduleScreen() {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
       {edit && (
         <Modal title={`${p.no} 일정 수정`} onClose={() => setEdit(null)} foot={<><button className="btn" onClick={() => setEdit(null)}>취소</button><button className="btn primary" onClick={() => { setSchedule(p.no, edit); setEdit(null); toast('일정을 저장했습니다.') }}><Icon name="save" />저장</button></>}>
           <table className="tbl"><thead><tr><th>단계</th><th>시작</th><th>종료</th><th className="r">기간</th></tr></thead>
@@ -98,5 +105,46 @@ export function ScheduleScreen() {
         </Modal>
       )}
     </div>
+  )
+}
+
+/** 3안 전체 간트: 모든 프로젝트의 단계 막대를 한 타임라인에 (막대 채움 = 실제 진척) */
+function PortfolioGantt({ onOpen }: { onOpen: (no: string) => void }) {
+  const { s } = usePlm()
+  const { o } = useOps()
+  const rows = s.projects.map((p) => ({ p, ms: o.schedules[p.no] ?? [], prog: phaseProgress(p.no, o, s) }))
+  const all = rows.flatMap((r) => r.ms.length ? [r.ms[0].start, r.ms[r.ms.length - 1].end] : [r.p.orderDate, r.p.due])
+  const start = all.reduce((a, d) => (d < a ? d : a), all[0] ?? TODAY).slice(0, 7) + '-01'
+  const end = all.reduce((a, d) => (d > a ? d : a), all[0] ?? TODAY)
+  const span = Math.max(1, dateDiff(start, end))
+  const x = (d: string) => Math.max(0, Math.min(100, dateDiff(start, d) / span * 100))
+  const months: string[] = []
+  for (let d = start; d <= end; d = dateAdd(d, 32).slice(0, 7) + '-01') months.push(d)
+  const COLORS: Record<string, string> = { 설계: '#7A8BA8', 구매: '#B58B3C', 제작: '#A3461F', FAT: '#5C7F5A', 출하: '#6C5B8C', '설치·시운전': '#3F7F86' }
+  return (
+    <div className="content-card scroll"><div className="pad">
+      <div className="pg-legend">{Object.entries(COLORS).map(([k, c]) => <span key={k}><i style={{ background: c }} />{k}</span>)}<span><i className="today" />오늘 {TODAY}</span><span className="muted">막대 진하게 채운 부분 = 실제 진척 · 행을 누르면 프로젝트 상세</span></div>
+      <div className="gantt pgantt">
+        <div className="g-row g-head"><div className="g-name">프로젝트</div><div className="g-track">{months.map((m) => <span key={m} style={{ left: `${x(m)}%` }}>{m.slice(2, 7).replace('-', '.')}</span>)}</div><div className="g-pct">전체 진척</div></div>
+        {rows.map(({ p, ms, prog }) => {
+          const ov = Math.round(Object.values(prog).reduce((a, v) => a + v, 0) / 6)
+          const dd = dateDiff(TODAY, p.due)
+          return (
+            <div key={p.no} className="g-row click" onClick={() => onOpen(p.no)} title={`${p.no} ${p.name} 상세 보기`}>
+              <div className="g-name"><div><b>{p.no}</b> {p.name}</div><div className="muted small">{p.customer} · 납기 {p.due}{p.status !== '완료' && <span className={dd < 14 ? 'err-text' : ''}> {dd >= 0 ? `D-${dd}` : `D+${-dd}`}</span>}</div></div>
+              <div className="g-track">
+                {ms.map((m) => {
+                  const late = m.end < TODAY && (prog[m.name] ?? 0) < 100
+                  return <div key={m.name} className={`g-bar pg ${late ? 'late' : ''}`} style={{ left: `${x(m.start)}%`, width: `${Math.max(0.8, x(m.end) - x(m.start))}%`, background: `${COLORS[m.name]}40`, borderColor: COLORS[m.name] }} title={`${m.name} ${m.start} ~ ${m.end} · 진척 ${prog[m.name] ?? 0}%${late ? ' · 지연' : ''}`}><i style={{ width: `${prog[m.name] ?? 0}%`, background: COLORS[m.name] }} /></div>
+                })}
+                <div className="g-due" style={{ left: `${x(p.due)}%` }} title={`납기 ${p.due}`} />
+                {TODAY >= start && TODAY <= end && <div className="g-today" style={{ left: `${x(TODAY)}%` }} />}
+              </div>
+              <div className="g-pct"><Progress v={ov} w={110} /></div>
+            </div>
+          )
+        })}
+      </div>
+    </div></div>
   )
 }

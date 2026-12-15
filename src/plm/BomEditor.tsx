@@ -1,4 +1,6 @@
 import { SplitToggle } from '../ops/ui'
+import { receivedQty, useOps } from '../ops/store'
+import { useEta } from '../ops/eta'
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import readXlsxFile from 'read-excel-file/browser'
 import { Icon } from '../Icon'
@@ -26,7 +28,7 @@ const download = (name: string, text: string, type = 'text/csv;charset=utf-8') =
 }
 
 /** BOM 트리 (읽기): 레벨 1~4 표시, Assy 접기 */
-export function BomTreeTable({ projectNo, unitCode }: { projectNo: string; unitCode?: string }) {
+export function BomTreeTable({ projectNo, unitCode, picked, onPick }: { projectNo: string; unitCode?: string; picked?: string; onPick?: (l: BomLine) => void }) {
   const { s } = usePlm()
   const project = s.projects.find((p) => p.no === projectNo)!
   const units = s.units.filter((u) => u.projectNo === projectNo && (!unitCode || u.code === unitCode))
@@ -51,10 +53,10 @@ export function BomTreeTable({ projectNo, unitCode }: { projectNo: string; unitC
           <tr className="sub"><th className="c">1</th><th className="c">2</th><th className="c">3</th><th className="c">4</th><th colSpan={13} /></tr></thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.key} className={`lv${r.lv} ${r.node?.eco ? 'eco' : ''}`}>
+            <tr key={r.key} className={`lv${r.lv} ${r.node?.eco ? 'eco' : ''} ${onPick && r.node ? 'click' : ''} ${r.node && r.node.id === picked ? 'sel' : ''}`} onClick={() => r.node && onPick?.(r.node)}>
               {[1, 2, 3, 4].map((n) => <td key={n} className="c lvmark">{r.lv === n ? '●' : ''}</td>)}
               <td style={{ paddingLeft: 8 + (r.lv - 1) * 16 }} className="pn">
-                {hasKids(r) && <button className={`fold ${fold[r.key] ? '' : 'open'}`} onClick={() => setFold((f) => ({ ...f, [r.key]: !f[r.key] }))}><Icon name="chev" size={12} /></button>}
+                {hasKids(r) && <button className={`fold ${fold[r.key] ? '' : 'open'}`} onClick={(e) => { e.stopPropagation(); setFold((f) => ({ ...f, [r.key]: !f[r.key] })) }}><Icon name="chev" size={12} /></button>}
                 {r.lv <= 2 ? <b>{r.label}</b> : r.label}
               </td>
               <td>{r.node && (r.node.proc === '가공' || r.node.proc === '조립') ? <DrawIcons partNo={r.node.partNo} /> : null}</td>
@@ -101,6 +103,8 @@ export default function BomEditor() {
   const revising = unit?.state === '배포'
   const [editing, setEditing] = useState(false)
   const [tab, setTab] = useState<'tree' | 'sheet'>('tree')
+  const [picked, setPicked] = useState<string>()
+  const pickedLine = s.bom.find((l) => l.id === picked && l.projectNo === sel.projectNo && l.unitCode === sel.unitCode)
   const [rows, setRows] = useState<SheetRow[]>([])
   const [dirty, setDirty] = useState(false)
   const [showRelease, setShowRelease] = useState(false)
@@ -228,7 +232,12 @@ export default function BomEditor() {
             {!editing && draft && draftEco && <div className="banner info">개정 작업본이 있습니다 ({draftEco.no} {draftEco.status}). 아래 트리는 현재 배포본 V{unit.version}입니다. <button className="btn sm" onClick={() => go('eco', draftEco.no)}>ECO 보기</button></div>}
             {!editing && !canEdit && <div className="banner warn">{unit.state === '검토중' ? '배포 결재가 진행 중이라 수정할 수 없습니다.' : 'ECO 결재가 진행 중이라 수정할 수 없습니다.'}</div>}
             {!editing && !filled.length && unit.state === '작업중' && <div className="banner info">아직 BOM이 없습니다. <button className="btn sm primary" onClick={startEdit}>BOM 입력 시작</button></div>}
-            {tab === 'tree' ? <BomTreeTable projectNo={project.no} unitCode={unit.code} /> : (
+            {tab === 'tree' ? (
+              <div className={`bom-with-side ${pickedLine ? 'on' : ''}`}>
+                <BomTreeTable projectNo={project.no} unitCode={unit.code} picked={pickedLine?.id} onPick={(l) => setPicked(l.id === picked ? undefined : l.id)} />
+                {pickedLine ? <BomItemSide l={pickedLine} onClose={() => setPicked(undefined)} /> : null}
+              </div>
+            ) : (
               <>
                 <div className="sheet-bar">
                   {editable ? <span>엑셀에서 범위를 복사한 뒤 시작할 칸을 클릭하고 <kbd>Ctrl</kbd>+<kbd>V</kbd>. 레벨 3 = Assy/부품, 레벨 4 = Assy 아래 부품.</span> : <span className="muted">읽기 전용입니다. 'BOM 수정'을 누르면 편집할 수 있습니다.</span>}
@@ -510,5 +519,44 @@ export function ReleaseModal({ projectNo, unitCode, onClose, onSubmit }: { proje
       <div className="form-label">상신 의견</div>
       <textarea className="ta" value={opinion} onChange={(e) => setOpinion(e.target.value)} placeholder="배포 후 구매팀에서 구매 BOM 작성 예정" />
     </Modal>
+  )
+}
+
+/** 2안 상세 패널: 트리에서 고른 품목의 도면·발주·입고 현황 */
+function BomItemSide({ l, onClose }: { l: BomLine; onClose: () => void }) {
+  const { s, go, openViewer } = usePlm()
+  const { o } = useOps()
+  const p = s.projects.find((x) => x.no === l.projectNo)
+  const lines = s.bom.filter((x) => x.projectNo === l.projectNo && x.unitCode === l.unitCode)
+  const need = l.proc === '조립' ? 0 : unitQty(l, lines) * (p?.qty ?? 1)
+  const pos = s.orders.filter((x) => x.projectNo === l.projectNo && x.status !== '취소' && x.lines.some((y) => y.partNo === l.partNo && y.unitCode === l.unitCode))
+  const draws = s.drawings.filter((d) => d.partNo === l.partNo)
+  const ordered = pos.reduce((a, x) => a + x.lines.filter((y) => y.partNo === l.partNo && y.unitCode === l.unitCode).reduce((b, y) => b + y.qty, 0), 0)
+  const got = pos.reduce((a, x) => a + receivedQty(o.receipts, x.no, l.partNo), 0)
+  const etaOf = useEta()
+  const eta = etaOf(l.projectNo, l.unitCode, l.partNo)
+  const pi = s.prices.find((x) => x.partNo === l.partNo)
+  return (
+    <aside className="md-side bom-side">
+      <div className="mds-head"><div><span>{l.projectNo}-{l.unitCode} · 레벨 {l.level}</span><b>{l.partNo}</b></div><button className="icon-btn sm" onClick={onClose} aria-label="닫기"><Icon name="x" size={14} /></button></div>
+      <div className="mds-title">{l.name} <span className={`proc p-${l.proc}`}>{l.proc}</span></div>
+      <div className="mds-kv">
+        <div><span>규격/형번</span>{l.spec || '-'}</div><div><span>재질·표면</span>{l.material || '-'} {l.surface && l.surface !== '-' ? `/ ${l.surface}` : ''}</div>
+        <div><span>수량 (Unit당 × {p?.qty ?? 1}대)</span>{l.qty} {l.uom} → 소요 {need || '-'}</div><div><span>REV</span>{l.rev}{l.eco ? ` · 설변 ${l.eco}` : ''}</div>
+        <div><span>공급업체</span>{l.supplier || pi?.supplier || '-'}</div><div><span>L/T</span>{pi?.leadDays ? `${pi.leadDays}일` : '-'}</div>
+      </div>
+      <div className="mds-sec">도면 <em>{draws.length}개 파일</em></div>
+      {draws.length ? <div className="bom-draws">{draws.map((d) => <button key={d.fileName} className="btn sm" onClick={() => openViewer(l.partNo)}><Icon name="file" size={13} />{d.kind} Rev.{d.rev}</button>)}</div> : <div className="muted small">{l.proc === '가공' || l.proc === '조립' ? '등록된 도면이 없습니다.' : '구매품은 도면이 없습니다.'} {(l.proc === '가공' || l.proc === '조립') && <span className="link" onClick={() => go('drawreg')}>도면 등록</span>}</div>}
+      {l.proc !== '조립' && <>
+        <div className="mds-sec">발주·입고</div>
+        <div className="mds-amt"><div><span>소요</span><b>{need}</b></div><div><span>발주</span><b className={ordered < need ? 'warn' : 'good'}>{ordered}</b></div><div><span>입고</span><b className={got < need ? 'warn' : 'good'}>{got}</b></div></div>
+        <div className="mds-bar"><span>발주율</span><span><i style={{ width: `${Math.min(100, ordered / Math.max(1, need) * 100)}%` }} /></span><em>{Math.round(ordered / Math.max(1, need) * 100)}%</em></div>
+        <div className="mds-bar"><span>입고율</span><span><i style={{ width: `${Math.min(100, got / Math.max(1, need) * 100)}%` }} /></span><em>{Math.round(got / Math.max(1, need) * 100)}%</em></div>
+        {pos.length ? <table className="mds-tbl"><thead><tr><th>발주서</th><th>상태</th><th className="r">수량</th><th>입고 예정</th></tr></thead>
+          <tbody>{pos.map((x) => <tr key={x.no}><td><span className="link" onClick={() => go('polist', x.no)}>{x.no}</span></td><td><Badge v={x.status} /></td><td className="r">{x.lines.filter((y) => y.partNo === l.partNo && y.unitCode === l.unitCode).reduce((a, y) => a + y.qty, 0)}</td><td>{eta.eta ?? x.dueDate}</td></tr>)}</tbody></table>
+          : <div className="mds-box warn"><span>아직 발주되지 않은 품목</span><span className="link" onClick={() => go('pocreate', l.projectNo)}>발주 생성 →</span></div>}
+        <div className="muted small">현재 재고 {s.stock[l.partNo] ?? 0} · 검사구분 {pi?.insp ?? '전수'}</div>
+      </>}
+    </aside>
   )
 }

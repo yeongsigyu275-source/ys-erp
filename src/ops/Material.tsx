@@ -6,7 +6,7 @@ import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
 import { receivedQty, useOps } from './store'
 import { EtaCell, useEta } from './eta'
-import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks, SplitToggle } from './ui'
+import { MdList, Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks, SplitToggle } from './ui'
 
 /** 입고 처리: 발주확정 발주서 기준으로 입고 수량을 등록 → 수입검사 대기 */
 export function ReceiveScreen() {
@@ -22,8 +22,10 @@ export function ReceiveScreen() {
     const got = po.lines.reduce((a, l) => a + Math.min(l.qty, receivedQty(o.receipts, po.no, l.partNo)), 0)
     return { po, ord, got, rate: Math.round(got / Math.max(1, ord) * 100) }
   })
-  const open = pos.filter((x) => x.rate < 100)
-  const sel = pos.find((x) => x.po.no === cur) ?? open[0]
+  const [rf, setRf] = useState<'' | '미입고' | '부분입고' | '입고완료' | '납기지연'>('')
+  const rkind = (x: (typeof pos)[number]) => (x.rate >= 100 ? '입고완료' : x.rate > 0 ? '부분입고' : '미입고')
+  const shown = pos.filter((x) => !rf || (rf === '납기지연' ? x.rate < 100 && x.po.dueDate < TODAY : rkind(x) === rf))
+  const sel = pos.find((x) => x.po.no === cur) ?? shown.find((x) => x.rate < 100) ?? shown[0]
   const lines = sel ? sel.po.lines.map((l) => { const got = receivedQty(o.receipts, sel.po.no, l.partNo); return { ...l, got, left: Math.max(0, l.qty - got) } }) : []
   const [qc, setQc] = useState('')
   const pick = (no: string) => { setCur(no); setQty({}); setNote(''); setQc('') }
@@ -47,19 +49,18 @@ export function ReceiveScreen() {
     <div className="screen">
       <PageHead crumb="자재·재고" title="입고 처리" desc="결재가 끝난(발주확정) 발주서의 납품을 받습니다. 입고 수량을 넣고 등록하면 수입검사 대기로 가고, 검사에 합격한 수량만 재고에 들어갑니다. 부분 입고도 됩니다." />
       <div className="search-panel"><div className="search-fields"><Field label="프로젝트"><ProjectSelect all value={pj} onChange={(v) => { setPj(v); setCur(undefined) }} /></Field></div>
-        <div className="stat-row compact"><Kpi label="미입고 발주" value={open.length} tone={open.length ? 'warn' : 'good'} /><Kpi label="검사 대기" value={o.receipts.filter((r) => r.status === '검사대기').length} onClick={() => go('iqc')} /></div></div>
-      <div className="split">
+        <div className="stat-row compact status-cards">
+          {(['미입고', '부분입고', '입고완료'] as const).map((k) => <Kpi key={k} label={k} value={pos.filter((x) => rkind(x) === k).length} tone={k === '입고완료' ? 'good' : k === '부분입고' ? 'warn' : undefined} on={rf === k} onClick={() => setRf(rf === k ? '' : k)} />)}
+          <Kpi label="납기 지연" value={pos.filter((x) => x.rate < 100 && x.po.dueDate < TODAY).length} tone="bad" on={rf === '납기지연'} onClick={() => setRf(rf === '납기지연' ? '' : '납기지연')} />
+          <Kpi label="검사 대기 →" value={o.receipts.filter((r) => r.status === '검사대기').length} onClick={() => go('iqc')} />
+        </div></div>
+      <div className="split md2 dw">
         <SplitToggle name="receive" label="발주서 목록" />
-        <div className="list-panel">
-          {pos.map(({ po, rate }) => (
-            <div key={po.no} className={`list-item ${po.no === sel?.po.no ? 'on' : ''}`} onClick={() => pick(po.no)}>
-              <div className="li-top"><b>{po.no}</b><Badge v={rate >= 100 ? '입고완료' : rate > 0 ? '부분입고' : '미입고'} t={rate >= 100 ? 'green' : rate > 0 ? 'amber' : 'blue'} /></div>
-              <div className="li-title">{po.supplier}</div>
-              <div className="muted small">{po.projectNo}{po.unitCode ? `-${po.unitCode}` : ''} · 납기 {po.dueDate} · 입고 {rate}%</div>
-            </div>
-          ))}
-          {!pos.length && <Empty>발주확정된 발주서가 없습니다.</Empty>}
-        </div>
+        <MdList name="입고대상발주" rows={shown} rowKey={(x) => x.po.no} cur={sel?.po.no} onPick={pick} cols={[
+          { h: '발주번호', v: (x) => <b>{x.po.no}</b> }, { h: '공급업체', v: (x) => x.po.supplier }, { h: '프로젝트', v: (x) => `${x.po.projectNo}${x.po.unitCode ? `-${x.po.unitCode}` : ''}` },
+          { h: '납기', v: (x) => <span className={x.rate < 100 && x.po.dueDate < TODAY ? 'err-text' : ''}>{x.po.dueDate}</span> }, { h: '입고', r: true, v: (x) => `${x.got}/${x.ord}` },
+          { h: '상태', v: (x) => <Badge v={rkind(x)} t={x.rate >= 100 ? 'green' : x.rate > 0 ? 'amber' : 'blue'} /> },
+        ]} />
         {sel ? (
           <div className="content-card scroll"><div className="pad">
             <div className="row-end"><h2 className="doc-title">{sel.po.no} · {sel.po.supplier}</h2><div className="actions"><button className="btn primary" onClick={submit}><Icon name="check" />입고 등록</button></div></div>

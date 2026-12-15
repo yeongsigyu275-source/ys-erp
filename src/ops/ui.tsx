@@ -19,8 +19,8 @@ export function ProjectSelect({ value, onChange, all, filter }: { value: string;
   )
 }
 
-export const Kpi = ({ label, value, sub, tone, onClick }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'bad' | 'good' | 'warn'; onClick?: () => void }) => (
-  <div className={`kpi ${tone ?? ''} ${onClick ? 'click' : ''}`} onClick={onClick}>
+export const Kpi = ({ label, value, sub, tone, onClick, on }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'bad' | 'good' | 'warn'; onClick?: () => void; on?: boolean }) => (
+  <div className={`kpi ${tone ?? ''} ${onClick ? 'click' : ''} ${on ? 'on' : ''}`} onClick={onClick} role={onClick ? 'button' : undefined} aria-pressed={onClick ? !!on : undefined}>
     <span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}
   </div>
 )
@@ -97,4 +97,27 @@ export function SplitToggle({ name, label }: { name: string; label: string }) {
       {fold && <span className="st-label">{label}</span>}
     </button>
   )
+}
+
+export type MdCol<T> = { h: string; v: (r: T) => ReactNode; r?: boolean }
+/** 2안 목록·상세: 왼쪽 그리드(정렬·필터·페이지) + 행을 고르면 오른쪽 상세 패널 */
+export function MdList<T>({ name, rows, rowKey, cols, cur, onPick, children, chips }: { name: string; rows: T[]; rowKey: (r: T) => string; cols: MdCol<T>[]; cur?: string; onPick: (k: string) => void; children?: ReactNode; chips?: ReactNode }) {
+  return (
+    <div className="md-list">
+      {chips && <div className="md-chips">{chips}</div>}
+      <GridBar name={name}>{children}</GridBar>
+      <div className="content-card"><div className="tbl-wrap"><table className="tbl md-tbl">
+        <thead><tr>{cols.map((c) => <th key={c.h} className={c.r ? 'r' : ''}>{c.h}</th>)}</tr></thead>
+        <tbody>{rows.map((r) => { const k = rowKey(r); return (
+          <tr key={k} className={`click ${k === cur ? 'sel' : ''}`} onClick={() => onPick(k)}>{cols.map((c) => <td key={c.h} className={c.r ? 'r' : ''}>{c.v(r)}</td>)}</tr>) })}
+          {!rows.length && <tr><td colSpan={cols.length}><Empty>조건에 맞는 데이터가 없습니다.</Empty></td></tr>}
+        </tbody>
+      </table></div></div>
+    </div>
+  )
+}
+
+/** 상태 카드 필터 (1안): 카드를 누르면 그 상태만, 다시 누르면 전체 */
+export function StatusCards<K extends string>({ items, value, onChange }: { items: { k: K; label: string; n: ReactNode; tone?: 'bad' | 'good' | 'warn'; sub?: ReactNode }[]; value: K | ''; onChange: (k: K | '') => void }) {
+  return <div className="stat-row compact status-cards">{items.map((x) => <Kpi key={x.k} label={x.label} value={x.n} sub={x.sub} tone={x.tone} on={value === x.k} onClick={() => onChange(value === x.k ? '' : x.k)} />)}</div>
 }

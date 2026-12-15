@@ -112,6 +112,10 @@ export function EcoScreen() {
       <PageHead crumb="설계·개발 › 설계변경" title="ECO 변경 지시" desc="ECR을 받아 대상 품목·변경 내용·적용 시점을 정하고, 영향 분석(사용처·발주·재고)을 보고 처리 방침을 확정해 결재받습니다. 승인되면 BOM 버전과 도면 리비전이 올라가고 ECN이 자동 발송됩니다.">
         {edit && <button className="btn primary" disabled={!eco.items.length} onClick={() => setShowSubmit(true)}><Icon name="send" />결재 상신</button>}
       </PageHead>
+      <CaseViews name="eco" listOnOpen statuses={['요청', '검토', '승인', '적용', '반려']} items={[
+        ...s.ecrs.filter((r) => r.status === '접수' || r.status === '검토중').map((r) => ({ id: r.no, title: r.content, sub: `${r.projectNo}-${r.unitCode} · ${r.partNo}`, meta: `ECR · ${r.reason}`, status: r.status === '접수' ? '요청' : '검토', start: r.date, owner: r.requester, onOpen: () => go('ecr', r.no) })),
+        ...s.ecos.map((x) => ({ id: x.no, title: x.title, sub: `${x.projectNo}-${x.unitCode} · 품목 ${x.items.length}건`, meta: `ECO · ${x.applyPoint}`, status: x.status === '작성중' ? '검토' : x.status === '결재중' ? '승인' : x.status === '승인' ? '적용' : '반려', start: x.date, owner: x.author, onOpen: () => setCur(x.no) })),
+      ]}>
       <div className="split">
         <SplitToggle name="eco" label="ECO 목록" />
         <div className="list-panel">
@@ -177,6 +181,7 @@ export function EcoScreen() {
           </div>
         </div>
       </div>
+      </CaseViews>
       {showSubmit && (
         <Modal title={`${eco.no} 결재 상신`} onClose={() => setShowSubmit(false)} foot={<><button className="btn" onClick={() => setShowSubmit(false)}>취소</button><button className="btn primary" onClick={() => { const no = submit({ kind: 'ECO', title: `[${eco.projectNo}-${eco.unitCode}] ${eco.no} ${eco.title}`, refs: [eco.no], line: LINES[line] }); setShowSubmit(false); toast(`ECO 결재 ${no}를 상신했습니다.`) }}>상신</button></>}>
           <p>대상 품목 {eco.items.length}건, 영향 받는 발주서 {new Set(impact.flatMap((r) => r.pos.map((o) => o.no))).size}건 (금액 {fmt(impact.flatMap((r) => r.pos).reduce((a, o) => a + o.lines.reduce((b, l) => b + l.qty * l.price, 0), 0))}원)</p>

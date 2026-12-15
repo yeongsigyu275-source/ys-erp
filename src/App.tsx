@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CUSTOM, MODULES, findScreen } from './menu'
 import { Icon } from './Icon'
 import ScreenView from './ScreenView'
+import { CommandK } from './CommandK'
 import { PlmProvider, usePlm } from './plm/store'
 import DrawingViewerModal from './plm/DrawingViewer'
 import { OpsProvider, useOps } from './ops/store'
@@ -10,6 +11,7 @@ import { AttachProvider } from './attach/store'
 import './ops/ops.css'
 import './theme-a.css'
 import './theme-c.css'
+import './combo.css'
 
 function Bell() {
   const { s, go } = usePlm()
@@ -104,6 +106,7 @@ export default function App() {
             ))}
           </nav>
           <div className="topbar-right">
+            <button className="cmdk-btn" onClick={() => window.dispatchEvent(new Event('open-cmdk'))} title="메뉴·프로젝트·발주·작업지시·품목 통합 검색"><Icon name="search" size={14} /><span className="cmdk-lbl">통합 검색</span><kbd>Ctrl K</kbd></button>
             <span className="company">(주)와이에스엔지니어링 · 설비사업부</span>
             <Bell />
             <HelpSwitch />
@@ -167,7 +170,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v2.0 동작 데모 ({ui === '3' ? '3안' : 'A안'}) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v2.1 동작 데모 ({ui === '3' ? '3안' : 'A안'}) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
@@ -194,6 +197,7 @@ export default function App() {
           </main>
         </div>
         <DrawingViewerModal />
+        <CommandK />
       </div>
       </AttachProvider>
       </OpsProvider>

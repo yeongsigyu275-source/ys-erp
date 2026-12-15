@@ -1,4 +1,3 @@
-import { CaseViews } from './views'
 import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { TODAY, dateAdd } from '../plm/model'
@@ -6,20 +5,21 @@ import { usePlm } from '../plm/store'
 import { Badge, DrawIcons, Field, Modal, PageHead } from '../plm/ui'
 import { INSPECTORS, type Fat, type FatResult, type Ncr } from './model'
 import { useOps } from './store'
-import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
+import { AttachCount, AttachPanel } from '../attach/ui'
 import { useAttach } from '../attach/store'
-import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks, SplitToggle } from './ui'
+import { MdList, Empty, InspBadge, Jump, Kpi, ProjectSelect, num, SplitToggle } from './ui'
 
 /** 수입검사: 입고분 합격/불합격 판정 → 합격분만 재고 반영, 불량은 부적합(NCR) 자동 등록 */
 export function IqcScreen() {
   const { s, focus, go, toast } = usePlm()
   const { o, inspect } = useOps()
-  const [tab, setTab] = useState<'wait' | 'all'>('wait')
+  const [tab, setTab] = useState<'' | '검사대기' | '기한초과' | '합격' | '불량' | '무검사입고'>('검사대기')
   const [cur, setCur] = useState<string | undefined>(focus.iqc)
   const [def, setDef] = useState<Record<string, number>>({})
   const [note, setNote] = useState('')
-  useEffect(() => { if (focus.iqc) { setCur(focus.iqc); setTab('all') } }, [focus.iqc])
-  const list = o.receipts.filter((r) => tab === 'all' || r.status === '검사대기')
+  useEffect(() => { if (focus.iqc) { setCur(focus.iqc); setTab('') } }, [focus.iqc])
+  const kindOf = (r: (typeof o.receipts)[number], k: string) => k === '기한초과' ? r.status === '검사대기' && !!r.dueAt && r.dueAt < TODAY : k === '불량' ? r.status === '부분합격' || r.status === '불합격' : r.status === k
+  const list = o.receipts.filter((r) => !tab || kindOf(r, tab))
   const r = o.receipts.find((x) => x.no === cur) ?? list[0]
   const pending = r?.status === '검사대기'
   const judge = (allPass: boolean) => {
@@ -33,20 +33,16 @@ export function IqcScreen() {
   return (
     <div className="screen">
       <PageHead crumb="품질" title="수입검사" desc="입고된 자재를 도면 기준으로 검사합니다. 합격 수량만 재고로 들어가고, 불량 수량은 부적합 보고서(NCR)가 자동으로 만들어집니다. 가공품은 도면 아이콘으로 바로 도면을 열 수 있습니다." />
-      <div className="split">
+      <div className="stat-row compact status-cards">
+        {([['검사대기', '검사 대기', 'warn'], ['기한초과', '검사 기한 초과', 'bad'], ['합격', '합격', 'good'], ['불량', '부분합격·불합격', 'bad'], ['무검사입고', '무검사 입고', undefined]] as const).map(([k, l, tone]) => <Kpi key={k} label={l} value={o.receipts.filter((x) => kindOf(x, k)).length} tone={tone} on={tab === k} onClick={() => setTab(tab === k ? '' : k)} />)}
+      </div>
+      <div className="split md2 dw">
         <SplitToggle name="iqc" label="검사 대상" />
-        <div className="list-panel">
-          <div className="seg full"><button className={tab === 'wait' ? 'on' : ''} onClick={() => setTab('wait')}>검사 대기 <em>{o.receipts.filter((x) => x.status === '검사대기').length}</em></button><button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>전체</button></div>
-          {list.map((x) => (
-            <div key={x.no} className={`list-item ${x.no === r?.no ? 'on' : ''}`} onClick={() => { setCur(x.no); setDef({}) }}>
-              <div className="li-top"><b>{x.no}<AttachCount entity="iqc" refId={x.no} /></b><Badge v={x.status} /></div>
-              <div className="li-title">{x.supplier}</div>
-              <div className="muted small">{x.poNo} · {x.projectNo}{x.unitCode ? `-${x.unitCode}` : ''} · {x.date}</div>
-              {x.status === '검사대기' && <div className="muted small">담당 <b>{x.assignee ?? '-'}</b> · 기한 {x.dueAt}{x.dueAt && x.dueAt < TODAY && <> <Badge v="기한 초과" /></>}</div>}
-            </div>
-          ))}
-          {!list.length && <Empty>검사 대기 건이 없습니다. <span className="link" onClick={() => go('receive')}>입고 처리</span>에서 입고를 등록하세요.</Empty>}
-        </div>
+        <MdList name="수입검사목록" rows={list} rowKey={(x) => x.no} cur={r?.no} onPick={(k) => { setCur(k); setDef({}) }} cols={[
+          { h: '입고번호', v: (x) => <b>{x.no}<AttachCount entity="iqc" refId={x.no} /></b> }, { h: '입고일', v: (x) => x.date }, { h: '공급업체', v: (x) => x.supplier },
+          { h: '프로젝트', v: (x) => `${x.projectNo}${x.unitCode ? `-${x.unitCode}` : ''}` }, { h: '담당', v: (x) => x.assignee ?? '-' },
+          { h: '기한', v: (x) => <span className={x.status === '검사대기' && x.dueAt && x.dueAt < TODAY ? 'err-text' : ''}>{x.status === '검사대기' ? x.dueAt ?? '' : ''}</span> }, { h: '상태', v: (x) => <Badge v={x.status} /> },
+        ]} />
         {r ? (
           <div className="content-card scroll"><div className="pad">
             <div className="row-end"><h2 className="doc-title">{r.no} · {r.supplier} <Badge v={r.status} /></h2>
@@ -119,6 +115,7 @@ export function FatScreen() {
                 <button className="btn primary" onClick={save}><Icon name="save" />결과 저장</button>
               </div></div>
             <div className="muted">고객 {p.customer} · 입회 {f.witness} · 검사자 {f.inspector} · 검사일 {f.date}</div>
+            <FatSteps f={f} items={items} />
             <table className="tbl nono mt">
               <thead><tr><th>#</th><th>검사 항목</th><th className="c">판정</th><th>비고</th></tr></thead>
               <tbody>{items.map((it, i) => (
@@ -134,6 +131,22 @@ export function FatScreen() {
       {show && <FatCreate onClose={() => setShow(false)} onDone={(no) => { setShow(false); setCur(no); toast(`${no} FAT를 등록했습니다. 항목별 판정을 입력하세요.`) }} create={createFat} />}
     </div>
   )
+}
+
+/** 3안 단계 보기: FAT 등록 → 항목 검사 → 판정 → 출하 지시 */
+function FatSteps({ f, items }: { f: Fat; items: Fat['items'] }) {
+  const { o } = useOps()
+  const judged = items.filter((i) => i.result !== '미검사').length
+  const sh = o.shipments.find((x) => x.projectNo === f.projectNo && x.machine === f.machine)
+  const bad = f.status === '불합격'
+  const idx = f.status === '합격' ? (sh?.status === '출하완료' ? 4 : 3) : bad ? 2 : 1
+  const steps = [
+    { t: 'FAT 등록', s: f.date },
+    { t: '항목 검사', s: `${judged}/${items.length} 판정` },
+    { t: bad ? '판정: 불합격' : '판정', s: f.status === '합격' ? '합격' : bad ? 'NCR 처리 후 재검사' : '대기' },
+    { t: '출하 지시', s: sh ? `${sh.no} ${sh.status}` : f.status === '합격' ? '출하 관리에서 지시' : '-' },
+  ]
+  return <div className="stepper mt">{steps.map((x, i) => <div key={x.t} className={i < idx ? 'done' : i === idx ? (bad ? 'bad' : 'now') : ''}><i>{i < idx ? '✓' : i + 1}</i>{x.t}<small>{x.s}</small></div>)}</div>
 }
 
 function FatCreate({ onClose, onDone, create }: { onClose: () => void; onDone: (no: string) => void; create: ReturnType<typeof useOps>['createFat'] }) {
@@ -172,28 +185,24 @@ export function NcrScreen() {
   const [show, setShow] = useState(false)
   const [nf, setNf] = useState({ projectNo: '1251', source: '공정' as Ncr['source'], partNo: '', qty: 1, desc: '' })
   const rows = o.ncrs.filter((n) => !st || n.status === st)
-  const chk = useChecks(rows.map((n) => n.no))
+  const [pick, setPick] = useState<string>()
+  const cur = rows.find((n) => n.no === pick) ?? rows.find((n) => n.status !== '종결') ?? rows[0]
   return (
     <div className="screen">
       <PageHead crumb="품질" title="부적합(NCR) 관리" desc="수입검사·공정·FAT·고객 클레임에서 나온 부적합을 등록하고 처리 방안(재작업·반품·특채·폐기), 원인, 대책을 기록해 종결합니다. 설계 원인이면 설계변경 요청(ECR)으로 바로 넘깁니다.">
         <button className="btn primary" onClick={() => setShow(true)}><Icon name="plus" />부적합 등록</button>
       </PageHead>
-      <div className="search-panel"><div className="search-fields"><Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as Ncr['status'] | '')}><option value="">전체</option><option>등록</option><option>조치중</option><option>종결</option></select></Field></div>
-        <div className="stat-row compact">{(['등록', '조치중', '종결'] as const).map((x) => <Kpi key={x} label={x} value={o.ncrs.filter((n) => n.status === x).length} tone={x === '등록' ? 'warn' : undefined} />)}</div></div>
-      <CaseViews name="ncr" statuses={['등록', '조치중', '종결']} items={rows.map((n) => ({ id: n.no, title: n.name, sub: `${n.projectNo} · ${n.source}`, meta: n.disposition, status: n.status, start: n.date, owner: n.owner, onOpen: () => setEdit({ ...n }) }))}>
-      <GridBar name="부적합목록" total={rows.length} picked={chk.picked.length} />
-      <div className="content-card"><div className="tbl-wrap">
-        <table className="tbl">
-          <thead><tr>{chk.head}<th>NCR</th><th>발생일</th><th className="c">출처</th><th>프로젝트</th><th>품번/항목</th><th className="r">수량</th><th>내용</th><th className="c">처리</th><th>담당</th><th>ECR</th><th className="c">첨부</th><th className="c">상태</th><th /></tr></thead>
-          <tbody>{rows.map((n) => (
-            <tr key={n.no} className={`click ${chk.has(n.no) ? 'checked' : ''}`} onClick={() => setEdit({ ...n })}>
-              {chk.cell(n.no)}<td><span className="link">{n.no}</span></td><td>{n.date}</td><td className="c">{n.source}</td><td>{n.projectNo}</td><td>{n.partNo !== '-' ? `${n.partNo} ` : ''}{n.name}</td><td className="r">{n.qty}</td><td className="wrap">{n.desc}</td><td className="c"><Badge v={n.disposition} t={n.disposition === '미정' ? 'red' : 'gray'} /></td><td>{n.owner}</td>
-              <td>{n.ecrNo && <Jump to="ecr">{n.ecrNo}</Jump>}</td><AttachCell entity="ncr" refId={n.no} /><td className="c"><Badge v={n.status} /></td><td><button className="btn sm">처리</button></td>
-            </tr>))}</tbody>
-          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, n) => a + n.qty, 0)}</td><td colSpan={7} className="r">{rows.length}건 (미종결 {rows.filter((n) => n.status !== '종결').length})</td></tr></tfoot>
-        </table>
-      </div></div>
-      </CaseViews>
+      <div className="stat-row compact status-cards">{(['등록', '조치중', '종결'] as const).map((x) => <Kpi key={x} label={x} value={o.ncrs.filter((n) => n.status === x).length} tone={x === '등록' ? 'warn' : x === '종결' ? 'good' : undefined} on={st === x} onClick={() => setSt(st === x ? '' : x)} />)}
+        <Kpi label="처리 방안 미정" value={o.ncrs.filter((n) => n.status !== '종결' && n.disposition === '미정').length} tone="bad" /></div>
+      <div className="split md2">
+        <SplitToggle name="ncr" label="부적합 목록" />
+        <MdList name="부적합목록" rows={rows} rowKey={(n) => n.no} cur={cur?.no} onPick={setPick} cols={[
+          { h: 'NCR', v: (n) => <b>{n.no}</b> }, { h: '발생일', v: (n) => n.date }, { h: '출처', v: (n) => n.source }, { h: '프로젝트', v: (n) => n.projectNo },
+          { h: '품번/항목', v: (n) => `${n.partNo !== '-' ? `${n.partNo} ` : ''}${n.name}` }, { h: '수량', r: true, v: (n) => n.qty },
+          { h: '처리', v: (n) => <Badge v={n.disposition} t={n.disposition === '미정' ? 'red' : 'gray'} /> }, { h: '담당', v: (n) => n.owner }, { h: '첨부', v: (n) => <AttachCount entity="ncr" refId={n.no} /> }, { h: '상태', v: (n) => <Badge v={n.status} /> },
+        ]} />
+        {cur ? <NcrSide key={cur.no + cur.status} n={cur} /> : <div className="content-card"><Empty>부적합을 선택하세요.</Empty></div>}
+      </div>
       {edit && (
         <Modal wide title={`${edit.no} 처리`} onClose={() => setEdit(null)} foot={<>
           {!edit.ecrNo && edit.partNo !== '-' && <button className="btn" onClick={() => { ncrToEcr(edit.no); setEdit(null); toast('설계변경 요청(ECR)을 등록했습니다. 설계팀 검토로 넘어갑니다.'); go('ecr') }}>ECR 생성 (설계 원인)</button>}
@@ -225,5 +234,39 @@ export function NcrScreen() {
         </Modal>
       )}
     </div>
+  )
+}
+
+/** 2안 부적합 상세 패널: 내용·처리 방안·원인·대책 입력, 저장·종결·ECR 생성 */
+function NcrSide({ n }: { n: Ncr }) {
+  const { s, go, toast } = usePlm()
+  const { updateNcr, ncrToEcr } = useOps()
+  const [e, setE] = useState<Ncr>({ ...n })
+  const steps = ['등록', '조치중', '종결']
+  const idx = steps.indexOf(n.status)
+  return (
+    <aside className="md-side">
+      <div className="mds-head"><div><span>부적합 · {n.source}</span><b>{n.no}</b></div><Badge v={n.status} /></div>
+      <div className="mds-title">{n.partNo !== '-' ? `${n.partNo} ` : ''}{n.name} · {n.qty}개</div>
+      <div className="stepper">{steps.map((x, i) => <div key={x} className={i < idx || n.status === '종결' ? 'done' : i === idx ? 'now' : ''}><i>{i < idx || n.status === '종결' ? '✓' : i + 1}</i>{x}</div>)}</div>
+      <div className="mds-kv">
+        <div><span>프로젝트</span>{n.projectNo} {s.projects.find((p) => p.no === n.projectNo)?.name}</div><div><span>발생일</span>{n.date}</div>
+        <div><span>참조</span>{n.ref ? <Jump to={n.source === '수입검사' ? 'iqc' : 'fat'} param={n.source === '수입검사' ? n.ref : n.projectNo}>{n.ref}</Jump> : '-'}</div><div><span>ECR</span>{n.ecrNo ? <Jump to="ecr">{n.ecrNo}</Jump> : '-'}</div>
+      </div>
+      <div className="opinion"><b>내용</b> {n.desc}</div>
+      <div className="form-grid one">
+        <Field label="처리 방안"><select value={e.disposition} disabled={n.status === '종결'} onChange={(x) => setE({ ...e, disposition: x.target.value as Ncr['disposition'] })}>{['미정', '재작업', '반품', '특채', '폐기'].map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="담당"><input value={e.owner} readOnly={n.status === '종결'} onChange={(x) => setE({ ...e, owner: x.target.value })} /></Field>
+        <Field label="원인" wide><input value={e.cause} readOnly={n.status === '종결'} onChange={(x) => setE({ ...e, cause: x.target.value })} placeholder="예: 협력사 가공 원점 설정 오류" /></Field>
+        <Field label="조치·재발 방지 대책" wide><input value={e.action} readOnly={n.status === '종결'} onChange={(x) => setE({ ...e, action: x.target.value })} placeholder="예: 재가공 후 재입고, 검사 기준서 개정" /></Field>
+      </div>
+      {n.status !== '종결' && e.disposition === '미정' && <div className="hint">종결하려면 처리 방안과 조치 내용을 입력하세요.</div>}
+      <AttachPanel entity="ncr" refId={n.no} title="불량 사진·8D 보고서" />
+      {n.status !== '종결' && <div className="mds-actions">
+        {!n.ecrNo && n.partNo !== '-' && <button className="btn sm" onClick={() => { ncrToEcr(n.no); toast('설계변경 요청(ECR)을 등록했습니다. 설계팀 검토로 넘어갑니다.'); go('ecr') }}>ECR 생성</button>}
+        <button className="btn sm" onClick={() => { updateNcr(n.no, { ...e, status: n.status === '등록' ? '조치중' : n.status }); toast('저장했습니다.') }}>저장</button>
+        <button className="btn sm primary" disabled={e.disposition === '미정' || !e.action} onClick={() => { updateNcr(n.no, { ...e, status: '종결' }); toast(`${n.no}을 종결했습니다.`) }}><Icon name="check" />종결</button>
+      </div>}
+    </aside>
   )
 }

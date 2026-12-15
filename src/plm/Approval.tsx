@@ -17,7 +17,8 @@ export default function ApprovalBox() {
     mine: s.approvals.filter((a) => a.drafter === ME),
     done: s.approvals.filter((a) => a.status !== '진행중'),
   }
-  const list = lists[tab]
+  const [kind, setKind] = useState<'' | '발주품의' | 'BOM배포' | 'ECO'>('')
+  const list = lists[tab].filter((a) => !kind || a.kind === kind)
   const ap = s.approvals.find((a) => a.no === cur) ?? list[0]
   const step = ap?.steps.find((x) => x.state === '대기')
   const act = (ok: boolean) => {
@@ -29,18 +30,24 @@ export default function ApprovalBox() {
   return (
     <div className="screen">
       <PageHead crumb="결재" title="결재함" desc="발주 품의, BOM 배포, 설계변경(ECO) 결재를 한곳에서 처리합니다. 그룹웨어(예: 아마란스) 연동 전까지 자체 결재로 동작합니다. 목업에서는 현재 결재자 대신 승인·반려할 수 있습니다." />
-      <div className="split">
+      <div className="split md2 dw mailbox">
         <SplitToggle name="approval" label="결재 문서" />
-        <div className="list-panel">
-          <div className="seg full">{([['todo', '결재 대기'], ['mine', '상신함'], ['done', '완료']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l} <em>{lists[k].length}</em></button>)}</div>
-          {list.map((a) => (
-            <div key={a.no} className={`list-item ${a.no === ap?.no ? 'on' : ''}`} onClick={() => setCur(a.no)}>
-              <div className="li-top"><span className={`kind k-${a.kind}`}>{a.kind}</span><Badge v={a.status} /></div>
-              <div className="li-title">{a.title}</div>
-              <div className="muted small">{a.no} · {a.drafter} · {a.date}{a.amount ? ` · ${fmt(a.amount)}원` : ''}</div>
-            </div>
-          ))}
-          {!list.length && <div className="muted pad">문서가 없습니다.</div>}
+        <div className="mb-wrap">
+          <nav className="mb-folders" aria-label="결재 폴더">
+            {([['todo', '결재 대기', 'stamp'], ['mine', '상신함', 'send'], ['done', '완료', 'check']] as const).map(([k, l, ic]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} size={15} /><span>{l}</span><em>{lists[k].length}</em></button>)}
+            <div className="mb-sep">문서 종류</div>
+            {(['', '발주품의', 'BOM배포', 'ECO'] as const).map((k) => <button key={k || 'all'} className={kind === k ? 'on sub' : 'sub'} onClick={() => setKind(k)}><span>{k || '전체'}</span><em>{lists[tab].filter((a) => !k || a.kind === k).length}</em></button>)}
+          </nav>
+          <div className="mb-list">
+            {list.map((a) => (
+              <div key={a.no} className={`mb-row ${a.no === ap?.no ? 'on' : ''} ${a.status === '진행중' ? 'unread' : ''}`} onClick={() => setCur(a.no)}>
+                <div className="mb-top"><span className="mb-from">{a.drafter}</span><span className={`kind k-${a.kind}`}>{a.kind}</span><span className="mb-date">{a.date.slice(5)}</span></div>
+                <div className="mb-title">{a.title}</div>
+                <div className="mb-sub">{a.no}{a.amount ? ` · ${fmt(a.amount)}원` : ''} · {a.status === '진행중' ? `현재 ${a.steps.find((x) => x.state === '대기')?.name ?? '-'}` : a.status}</div>
+              </div>
+            ))}
+            {!list.length && <div className="muted pad">문서가 없습니다.</div>}
+          </div>
         </div>
         {ap ? (
           <div className="content-card scroll">
