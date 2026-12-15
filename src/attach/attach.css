@@ -1,0 +1,76 @@
+/* 첨부파일 영역 (A안 톤) */
+.attach { margin-top: 14px; border: 1px solid var(--line, #C9D0DA); border-top: 2px solid var(--navy, #1D4F91); background: #fff; }
+.attach-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #F2F4F7; border-bottom: 1px solid var(--line, #C9D0DA); flex-wrap: wrap; }
+.attach-head > b { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #222; }
+.attach-head > em { font-style: normal; font-size: 12px; color: #fff; background: var(--navy, #1D4F91); border-radius: 9px; padding: 0 7px; line-height: 18px; }
+.attach-cats { margin-left: auto; display: flex; gap: 0; }
+.attach-cats button { height: 24px; padding: 0 9px; font-size: 12px; background: #fff; border: 1px solid #BFC6D0; margin-left: -1px; color: #444; cursor: pointer; }
+.attach-cats button.on { background: var(--navy, #1D4F91); border-color: var(--navy, #1D4F91); color: #fff; position: relative; }
+.attach-cats button i { font-style: normal; margin-left: 4px; font-size: 11px; color: var(--navy, #1D4F91); font-weight: 700; }
+.attach-cats button.on i { color: #fff; }
+.attach-drop { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-bottom: 1px dashed #B7C3D8; background: #FAFBFD; flex-wrap: wrap; }
+.attach-drop.over { background: #EAF2FF; outline: 2px dashed var(--navy, #1D4F91); outline-offset: -3px; }
+.attach-drop .lbl { font-size: 12px; color: #555; }
+.attach-drop select { height: 26px; min-width: 150px; }
+.attach-drop .muted { font-size: 12px; }
+.attach-tbl { margin: 0 !important; border-left: 0 !important; border-right: 0 !important; border-bottom: 0 !important; }
+.attach-tbl td { vertical-align: middle; }
+.attach-empty { padding: 14px; text-align: center; color: #8A93A0; font-size: 12px; }
+
+.fbadge { display: inline-block; min-width: 30px; text-align: center; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 4px; border-radius: 2px; color: #fff; background: #6B7280; vertical-align: 1px; }
+.fbadge.big { font-size: 20px; line-height: 40px; min-width: 76px; }
+.fk-image { background: #0E9F6E; } .fk-pdf { background: #D9342B; } .fk-excel { background: #1D7044; } .fk-word { background: #2B5797; }
+.fk-ppt { background: #C75B25; } .fk-video { background: #7E3AF2; } .fk-cad { background: #1D4F91; } .fk-etc { background: #6B7280; }
+
+.athumb { position: relative; display: inline-grid; place-items: center; width: 44px; height: 32px; border: 1px solid #C9D0DA; cursor: zoom-in; overflow: hidden; vertical-align: middle; }
+.athumb:has(img) { background: #F7F8FA; }
+.athumb img { width: 100%; height: 100%; object-fit: cover; }
+.athumb b { font-size: 10px; color: #fff; }
+.athumb:not(:has(img)) { border-color: transparent; }
+.athumb .play { position: absolute; font-style: normal; color: #fff; font-size: 12px; text-shadow: 0 0 3px #000; }
+
+/* 그리드 칸 */
+.attach-cell { width: 56px; }
+.aclip { display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border: 1px solid #C9D0DA; background: #fff; color: #8A93A0; font-size: 12px; cursor: pointer; border-radius: 2px; }
+.aclip.has { color: var(--navy, #1D4F91); border-color: #9DB3D3; background: #F1F6FF; font-weight: 700; }
+.aclip img { width: 18px; height: 14px; object-fit: cover; border: 1px solid #C9D0DA; }
+.aclip:hover { border-color: var(--navy, #1D4F91); }
+.acount { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; color: var(--navy, #1D4F91); margin-left: 6px; }
+.icon-btn.sm { width: 24px; height: 24px; }
+.attach-modal { z-index: 60; }
+
+/* 미리보기 */
+.preview-back { z-index: 80; background: rgba(15, 23, 42, .7); }
+.modal.preview { width: min(980px, 96vw); max-height: 94vh; }
+.modal.preview .modal-head { gap: 12px; }
+.modal.preview .modal-head h2 { display: flex; align-items: center; gap: 6px; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal.preview .modal-head .muted { margin-left: auto; white-space: nowrap; }
+.pv-body { position: relative; flex: 1; min-height: 0; background: #E9EDF3; display: grid; place-items: center; padding: 16px 52px; overflow: auto; }
+.pv-img { position: relative; }
+.pv-img img { max-width: 100%; max-height: 62vh; display: block; box-shadow: 0 2px 10px rgba(0,0,0,.2); }
+.play.big { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 56px; color: rgba(255,255,255,.9); text-shadow: 0 0 10px #000; }
+.pv-frame { width: 100%; height: 64vh; border: 0; background: #fff; }
+.pv-video { max-width: 100%; max-height: 62vh; }
+.pv-none { display: grid; justify-items: center; gap: 10px; padding: 40px; background: #fff; border: 1px solid #C9D0DA; min-width: 360px; text-align: center; }
+.pv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 56px; border: 1px solid #C9D0DA; background: #fff; font-size: 28px; color: #333; cursor: pointer; }
+.pv-nav.l { left: 8px; } .pv-nav.r { right: 8px; }
+.pv-strip { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid #DDE2E8; overflow-x: auto; }
+.pv-strip span { padding: 2px; border: 2px solid transparent; }
+.pv-strip span.on { border-color: var(--navy, #1D4F91); }
+.pv-path { padding: 4px 12px 8px; font-family: ui-monospace, monospace; font-size: 11px; }
+
+.paper { position: relative; width: 600px; max-width: 100%; min-height: 560px; background: #fff; padding: 36px 40px; box-shadow: 0 2px 12px rgba(0,0,0,.18); font-size: 12.5px; color: #222; }
+.paper h3 { text-align: center; font-size: 22px; letter-spacing: 6px; margin: 0 0 22px; }
+.ptbl { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+.ptbl th, .ptbl td { border: 1px solid #555; padding: 5px 8px; text-align: left; }
+.ptbl thead th, .ptbl.meta th { background: #F2F4F7; font-weight: 600; }
+.ptbl.meta th { width: 110px; }
+.ptbl td.bad { color: #D9342B; font-weight: 700; }
+.paper p { line-height: 1.7; margin: 18px 0; }
+.paper .sign { display: flex; justify-content: flex-end; gap: 0; margin-top: 30px; }
+.paper .sign div { width: 96px; border: 1px solid #555; margin-left: -1px; text-align: center; }
+.paper .sign span { display: block; background: #F2F4F7; border-bottom: 1px solid #555; padding: 3px 0; }
+.paper .sign i { display: block; height: 52px; line-height: 52px; color: #bbb; font-style: normal; }
+.paper .wm { position: absolute; right: 16px; bottom: 10px; font-size: 11px; color: #B0B7C3; }
+
+.attach-tbl .icon-btn { display: inline-grid; place-items: center; vertical-align: middle; }

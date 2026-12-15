@@ -1,9 +1,11 @@
+import { GridBar } from '../ops/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
-import { ME, SUPPLIERS, TODAY, dateAdd, fmt, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
-import { LINES, LinePicker } from './BomEditor'
+import { ETA_REASONS, ME, SUPPLIERS, TODAY, dateAdd, dateDiff, fmt, lineEta, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
+import { ApprovalBadge, LINES, LinePicker } from './BomEditor'
 import { orderedQty, usePlm } from './store'
-import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
+import { useEta } from '../ops/eta'
+import { Badge, DrawIcons, Field, GuideBanner, Modal, PageHead } from './ui'
 
 const SUP_NAMES = SUPPLIERS.map((x) => x.name)
 
@@ -21,7 +23,7 @@ export function PurchaseBom() {
   const set = (id: string, p: Partial<BomLine>) => setPatch((x) => ({ ...x, [id]: { ...x[id], ...p } }))
   const fillFromMaster = () => {
     const p: Record<string, Partial<BomLine>> = { ...patch }; let n = 0
-    rows.forEach((l) => { if (!l.supplier || !l.price) { const m = s.prices.find((x) => x.partNo === l.partNo) ?? s.prices.find((x) => x.partNo.split('-').slice(1).join('-') === l.spec && l.spec); if (m) { p[l.id] = { ...p[l.id], supplier: m.supplier, price: m.price }; n++ } } })
+    rows.forEach((l) => { if (!l.supplier || !l.price) { const m = s.prices.find((x) => x.partNo === l.partNo) ?? s.prices.find((x) => x.partNo.split('-').slice(1).join('-') === l.spec && l.spec); if (m && m.supplier && m.price) { p[l.id] = { ...p[l.id], supplier: m.supplier, price: m.price }; n++ } } })
     setPatch(p); toast(n ? `단가 마스터에서 ${n}건을 채웠습니다.` : '단가 마스터에 일치하는 품목이 없습니다. 직접 입력하세요.')
   }
   const empty = rows.filter((l) => !l.supplier || !l.price).length
@@ -39,7 +41,8 @@ export function PurchaseBom() {
         </div>
         <div className="stat-row compact"><div className="stat"><span>품목</span><b>{rows.length}</b></div><div className={`stat ${empty ? 'bad' : ''}`}><span>업체 미정</span><b>{empty}</b></div></div>
       </div>
-      {units.length > released.length && <div className="banner info">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</div>}
+      {units.length > released.length && <GuideBanner id="mbom-unreleased">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</GuideBanner>}
+      <GridBar name="구매 BOM" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격</th><th>재질</th><th className="c">조달</th><th className="r">Unit당</th><th>공급업체</th><th className="r">단가</th><th className="c">사급/자급</th><th>설변</th></tr></thead>
@@ -58,7 +61,7 @@ export function PurchaseBom() {
   )
 }
 
-interface Target { l: BomLine; need: number; ordered: number; stockUse: number; orderQty: number; amount: number; lead: number }
+interface Target { l: BomLine; need: number; ordered: number; stockUse: number; orderQty: number; amount: number; lead: number; appr: string; limitLeft?: number; cut: number }
 
 /** ★ 발주 생성: 범위(프로젝트/Unit) + 조건 → 업체별 발주서 일괄 생성 → 품의 상신 */
 export function PoCreate() {
@@ -84,6 +87,9 @@ export function PoCreate() {
   const targets = useMemo(() => {
     const alloc: Record<string, number> = {}
     const out: Target[] = []
+    // 한도승인: 전 프로젝트 누적 발주량(취소 제외)이 한도를 넘지 않게
+    const allOrdered: Record<string, number> = {}
+    s.orders.filter((o) => o.status !== '취소' && o.status !== '반려').forEach((o) => o.lines.forEach((l) => { allOrdered[l.partNo] = (allOrdered[l.partNo] ?? 0) + l.qty }))
     okUnits.forEach((u) => {
       const lines = s.bom.filter((l) => l.projectNo === pj && l.unitCode === u.code)
       lines.filter((l) => l.proc !== '조립').forEach((l) => {
@@ -93,8 +99,18 @@ export function PoCreate() {
         const avail = Math.max(0, (s.stock[l.partNo] ?? 0) - (alloc[l.partNo] ?? 0))
         const stockUse = useStock && l.proc !== '가공' ? Math.min(avail, left) : 0
         alloc[l.partNo] = (alloc[l.partNo] ?? 0) + stockUse
-        const orderQty = left - stockUse
-        out.push({ l, need, ordered, stockUse, orderQty, amount: orderQty * l.price, lead: s.prices.find((p) => p.partNo === l.partNo)?.leadDays ?? 0 })
+        const item = s.prices.find((p) => p.partNo === l.partNo)
+        const appr = item?.approval ?? '승인'
+        let orderQty = left - stockUse
+        let limitLeft: number | undefined
+        let cut = 0
+        if (appr === '한도승인') {
+          limitLeft = Math.max(0, item!.limitQty - (allOrdered[l.partNo] ?? 0))
+          const q = Math.min(orderQty, limitLeft)
+          cut = orderQty - q; orderQty = q
+          allOrdered[l.partNo] = (allOrdered[l.partNo] ?? 0) + q
+        }
+        out.push({ l, need, ordered, stockUse, orderQty, amount: orderQty * l.price, lead: item?.leadDays ?? 0, appr, limitLeft, cut })
       })
     })
     return out
@@ -102,9 +118,11 @@ export function PoCreate() {
 
   const shown = targets.filter((t) => procs.includes(t.l.proc) && (!sup || (sup === '__none' ? !t.l.supplier : t.l.supplier === sup)) && (!onlyRemain || t.orderQty > 0) && (!q || (t.l.partNo + t.l.name + t.l.spec).toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => sort === 'supplier' ? (a.l.supplier || '힣').localeCompare(b.l.supplier || '힣') || a.l.partNo.localeCompare(b.l.partNo) : sort === 'partNo' ? a.l.partNo.localeCompare(b.l.partNo) : sort === 'amount' ? b.amount - a.amount : b.lead - a.lead)
-  const ready = (t: Target) => t.orderQty > 0 && !!t.l.supplier && t.l.price > 0
+  const ready = (t: Target) => t.orderQty > 0 && t.appr !== '미승인' && !!t.l.supplier && t.l.price > 0
   const picked = shown.filter((t) => ready(t) && !excluded.has(t.l.id))
-  const noSup = shown.filter((t) => t.orderQty > 0 && (!t.l.supplier || !t.l.price))
+  const noSup = shown.filter((t) => t.orderQty > 0 && t.appr !== '미승인' && (!t.l.supplier || !t.l.price))
+  const unappr = shown.filter((t) => t.appr === '미승인' && t.orderQty > 0)
+  const capped = shown.filter((t) => t.cut > 0)
   const groups = useMemo(() => {
     const m = new Map<string, Target[]>()
     picked.forEach((t) => m.set(t.l.supplier, [...(m.get(t.l.supplier) ?? []), t]))
@@ -147,24 +165,27 @@ export function PoCreate() {
       {blocked.length > 0 && <div className="banner warn">배포되지 않은 Unit은 발주할 수 없습니다: {blocked.map((u) => `${u.code} ${u.name}(${u.state})`).join(', ')}. <a className="link" onClick={() => go('release')}>BOM 배포로 이동</a></div>}
 
       <div className="po-layout">
+        <div className="po-left"><GridBar name="발주 생성" />
         <div className="content-card">
           <div className="card-head"><b>발주 대상 {shown.length}건</b><span className="muted">선택 {picked.length}건 · {fmt(picked.reduce((a, t) => a + t.amount, 0))}원</span></div>
           <div className="tbl-wrap">
             <table className="tbl">
-              <thead><tr><th className="c"><input type="checkbox" checked={picked.length > 0 && picked.length === shown.filter(ready).length} onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(shown.map((t) => t.l.id)))} /></th><th>공급업체</th><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th className="r">소요</th><th className="r">기발주</th><th className="r">재고사용</th><th className="r">발주수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
+              <thead><tr><th className="c"><input type="checkbox" checked={picked.length > 0 && picked.length === shown.filter(ready).length} onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(shown.map((t) => t.l.id)))} /></th><th>공급업체</th><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th className="c">승인</th><th className="r">소요</th><th className="r">기발주</th><th className="r">재고사용</th><th className="r">발주수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
               <tbody>
-                {!shown.length && <tr><td colSpan={14} className="empty">조건에 맞는 미발주 품목이 없습니다.</td></tr>}
+                {!shown.length && <tr><td colSpan={15} className="empty">조건에 맞는 미발주 품목이 없습니다.</td></tr>}
                 {shown.map((t) => (
                   <tr key={t.l.id} className={`${!ready(t) && t.orderQty > 0 ? 'blocked' : ''} ${t.orderQty === 0 ? 'done' : ''} ${t.l.eco ? 'eco' : ''}`}>
                     <td className="c"><input type="checkbox" disabled={!ready(t)} checked={ready(t) && !excluded.has(t.l.id)} onChange={() => toggle(t.l.id)} /></td>
                     <td>{t.l.supplier || <Badge v="업체 미정" />}</td><td>{t.l.unitCode}</td><td>{t.l.partNo}{t.l.eco && <> <Badge v="설변" t="amber" /></>}</td><td>{t.l.proc === '가공' && <DrawIcons partNo={t.l.partNo} />}</td>
                     <td>{t.l.name}</td><td>{t.l.spec || t.l.material}</td><td className="c"><span className={`proc p-${t.l.proc}`}>{t.l.proc}</span></td>
+                    <td className="c nowrap"><ApprovalBadge partNo={t.l.partNo} />{t.limitLeft !== undefined && <div className="muted small">잔여 {t.limitLeft}{t.cut > 0 ? ` · ${t.cut} 보류` : ''}</div>}</td>
                     <td className="r">{t.need}</td><td className="r">{t.ordered || ''}</td><td className="r">{t.stockUse || ''}</td><td className="r"><b>{t.orderQty}</b></td><td className="r">{t.l.price ? fmt(t.l.price) : '-'}</td><td className="r">{t.amount ? fmt(t.amount) : '-'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        </div>
         </div>
         <div className="po-side">
           <div className="side-card">
@@ -183,7 +204,20 @@ export function PoCreate() {
                 <a className="link" onClick={() => go('mbom')}>구매 BOM에서 채우기 →</a>
               </div>
             )}
-            {!groups.length && !noSup.length && <div className="muted small">선택된 품목이 없습니다.</div>}
+            {unappr.length > 0 && (
+              <div className="sup-card bad">
+                <div className="li-top"><b>승인 대기</b><Badge v={`${unappr.length}품목`} t="red" /></div>
+                <div className="muted small">미승인 품목은 발주할 수 없습니다: {unappr.slice(0, 3).map((t) => t.l.partNo).join(', ')}{unappr.length > 3 ? ` 외 ${unappr.length - 3}` : ''}</div>
+                <a className="link" onClick={() => go('price')}>품목 마스터에서 승인하기 →</a>
+              </div>
+            )}
+            {capped.length > 0 && (
+              <div className="sup-card warn">
+                <div className="li-top"><b>한도승인 초과분 보류</b><Badge v={`${capped.length}품목`} t="amber" /></div>
+                <div className="muted small">한도 수량까지만 발주서에 넣고 {capped.reduce((a, t) => a + t.cut, 0)}개는 보류합니다. 승인으로 바뀌면 나머지를 발주할 수 있습니다.</div>
+              </div>
+            )}
+            {!groups.length && !noSup.length && !unappr.length && <div className="muted small">선택된 품목이 없습니다.</div>}
             <div className="sum-line"><span>합계 (부가세 별도)</span><b>{fmt(groups.reduce((a, g) => a + g.amount, 0))}원</b></div>
             <button className="btn primary block" disabled={!groups.length} onClick={generate}><Icon name="plus" />업체별 발주서 {groups.length}건 일괄 생성</button>
           </div>
@@ -243,13 +277,16 @@ export function SubmitPoModal({ pos, onClose }: { pos: PurchaseOrder[]; onClose:
 
 /** 발주서 관리 */
 export function PoList() {
-  const { s, focus, go, setPoStatus, toast, openViewer } = usePlm()
+  const { s, focus, go, setPoStatus, setPoEta, toast, openViewer } = usePlm()
   const [st, setSt] = useState('')
   const [sup, setSup] = useState('')
   const [pj, setPj] = useState('')
   const [cur, setCur] = useState<string | undefined>(focus.polist)
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [showSubmit, setShowSubmit] = useState(false)
+  const [etaEdit, setEtaEdit] = useState<{ idx: number; from: string; to: string; reason: string; memo: string } | null>(null)
+  const [etaLog, setEtaLog] = useState<number | null>(null)
+  const etaOf = useEta()
   useEffect(() => { if (focus.polist) setCur(focus.polist) }, [focus.polist])
   const rows = s.orders.filter((o) => (!st || o.status === st) && (!sup || o.supplier === sup) && (!pj || o.projectNo === pj))
   const po = s.orders.find((o) => o.no === cur)
@@ -268,6 +305,7 @@ export function PoList() {
         <Field label="프로젝트"><select value={pj} onChange={(e) => setPj(e.target.value)}><option value="">전체</option>{s.projects.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name}</option>)}</select></Field>
       </div></div>
       <div className="po-layout">
+        <div className="po-left"><GridBar name="발주서 관리" />
         <div className="content-card"><div className="tbl-wrap">
           <table className="tbl">
             <thead><tr><th /><th>발주번호</th><th>발주일</th><th>공급업체</th><th>프로젝트</th><th>기준</th><th className="r">품목</th><th className="r">금액</th><th>납기</th><th className="c">상태</th><th>품의</th></tr></thead>
@@ -280,6 +318,7 @@ export function PoList() {
               </tr>))}</tbody>
           </table>
         </div></div>
+        </div>
         <div className="po-side wide">
           {po ? (
             <div className="side-card po-doc">
@@ -287,9 +326,20 @@ export function PoList() {
               <div className="po-meta"><div><span>발주번호</span><b>{po.no}</b></div><div><span>발주일</span>{po.date}</div><div><span>공급업체</span><b>{po.supplier}</b></div><div><span>납기</span>{po.dueDate}</div><div><span>프로젝트</span>{po.projectNo} {s.projects.find((p) => p.no === po.projectNo)?.name}</div><div><span>기준</span>{po.basis}{po.unitCode ? ` ${po.unitCode}` : ''}</div></div>
               {po.ecoFlag && <div className="banner warn">설계변경 {po.ecoFlag}의 대상 품목이 들어 있습니다. 공급업체에 변경 도면을 보내고 수량·사양을 확인하세요. <a className="link" onClick={() => go('eco', po.ecoFlag)}>ECO 보기</a></div>}
               <table className="tbl">
-                <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">REV</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
-                <tbody>{po.lines.map((l, i) => <tr key={i}><td>{l.unitCode}</td><td><a className="link" onClick={() => openViewer(l.partNo)}>{l.partNo}</a></td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td>{l.spec || l.material}</td><td className="c">{l.rev}</td><td className="r">{l.qty}</td><td className="r">{fmt(l.price)}</td><td className="r">{fmt(l.qty * l.price)}</td></tr>)}</tbody>
-                <tfoot><tr><td colSpan={8}>공급가액</td><td className="r">{fmt(poAmount(po))}</td></tr><tr><td colSpan={8}>부가세</td><td className="r">{fmt(Math.round(poAmount(po) * 0.1))}</td></tr><tr><td colSpan={8}>합계</td><td className="r"><b>{fmt(Math.round(poAmount(po) * 1.1))}</b></td></tr></tfoot>
+                <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">REV</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th><th className="c" title="발주일 + 품목 마스터 L/T">납기예정(자동)</th><th className="c" title="자동값이 기본, 구매팀이 공급업체 회신에 맞춰 수정">납기예정(구매팀)</th></tr></thead>
+                <tbody>{po.lines.map((l, i) => {
+                  const e = lineEta(po, l, s.prices)
+                  const lt = s.prices.find((p) => p.partNo === l.partNo)?.leadDays
+                  const closed = po.status === '취소'
+                  return <tr key={i}><td>{l.unitCode}</td><td><a className="link" onClick={() => openViewer(l.partNo)}>{l.partNo}</a></td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td>{l.spec || l.material}</td><td className="c">{l.rev}</td><td className="r">{l.qty}</td><td className="r">{fmt(l.price)}</td><td className="r">{fmt(l.qty * l.price)}</td>
+                    <td className="c nowrap">{e.auto}<div className="muted small">{lt ? `L/T ${lt}일` : '희망 납기'}</div></td>
+                    {(() => { const w = etaOf(po.projectNo, l.unitCode, l.partNo); const late = w.woStart && !w.done && e.buyer > w.woStart ? dateDiff(w.woStart, e.buyer) : 0; return (
+                    <td className={`c nowrap eta-cell ${e.changed ? 'changed' : ''} ${late ? 'late' : ''}`} title={late ? `${w.woNo} 착수일 ${w.woStart}보다 ${late}일 늦음` : ''}>
+                      <input type="date" className="cell-in" value={e.buyer} disabled={closed} onChange={(ev) => ev.target.value && ev.target.value !== e.buyer && setEtaEdit({ idx: i, from: e.buyer, to: ev.target.value, reason: ETA_REASONS[0], memo: '' })} />
+                      <div className="small">{e.changed && <Badge v={`${e.buyer > e.auto ? '+' : ''}${dateDiff(e.auto, e.buyer)}일`} t={e.buyer > e.auto ? 'amber' : 'green'} />}{late > 0 && <> <Badge v={`착수 +${late}일`} t="red" /></>}{(l.etaLog?.length ?? 0) > 0 && <> <span className="link" onClick={() => setEtaLog(i)}>이력 {l.etaLog!.length}</span></>}</div>
+                    </td>) })()}</tr>
+                })}</tbody>
+                <tfoot><tr><td colSpan={8}>공급가액</td><td className="r">{fmt(poAmount(po))}</td><td colSpan={2} /></tr><tr><td colSpan={8}>부가세</td><td className="r">{fmt(Math.round(poAmount(po) * 0.1))}</td><td colSpan={2} /></tr><tr><td colSpan={8}>합계</td><td className="r"><b>{fmt(Math.round(poAmount(po) * 1.1))}</b></td><td colSpan={2} /></tr></tfoot>
               </table>
               <div className="muted small">BOM 버전 V{po.lines[0]?.bomVer ?? 0} 기준 · 가공품 {po.lines.filter((l) => l.proc === '가공').length}건은 도면 PDF 자동 첨부 대상</div>
             </div>
@@ -297,6 +347,24 @@ export function PoList() {
         </div>
       </div>
       {showSubmit && <SubmitPoModal pos={sel} onClose={() => { setShowSubmit(false); setChecked(new Set()) }} />}
+      {etaEdit && po && (() => { const l = po.lines[etaEdit.idx]; const auto = lineEta(po, l, s.prices).auto; return (
+        <Modal mode="수정" title={`납기예정일 변경 · ${l.partNo}`} onClose={() => setEtaEdit(null)} foot={<><button className="btn" onClick={() => setEtaEdit(null)}>취소</button><button className="btn primary" onClick={() => { const reason = etaEdit.reason + (etaEdit.memo ? ` - ${etaEdit.memo}` : ''); setPoEta(po.no, etaEdit.idx, etaEdit.to, reason); toast(`${l.partNo} 납기예정일을 ${etaEdit.to}로 바꿨습니다. 설계·생산 화면에도 바로 반영됩니다.`); setEtaEdit(null) }}>저장</button></>}>
+          <div className="muted">{po.no} · {po.supplier} · {l.name} {l.qty}개 · 자동 계산 {auto}</div>
+          <div className="form-grid mt">
+            <Field label="변경 전"><input readOnly value={etaEdit.from} /></Field>
+            <Field label="변경 후"><input type="date" value={etaEdit.to} onChange={(e) => setEtaEdit({ ...etaEdit, to: e.target.value })} /></Field>
+            <Field label="변경 사유"><select value={etaEdit.reason} onChange={(e) => setEtaEdit({ ...etaEdit, reason: e.target.value })}>{ETA_REASONS.map((r) => <option key={r}>{r}</option>)}</select></Field>
+            <Field label="메모 (선택)" wide><input value={etaEdit.memo} onChange={(e) => setEtaEdit({ ...etaEdit, memo: e.target.value })} placeholder="예: 공급사 담당 김OO 통화, 소재 입고 지연" /></Field>
+          </div>
+          {etaEdit.to !== auto && etaEdit.to === etaEdit.from ? null : etaEdit.to === auto && <div className="hint mt">자동 계산값과 같아 '자동'으로 되돌립니다.</div>}
+        </Modal>) })()}
+      {etaLog !== null && po && (
+        <Modal mode="조회" title={`납기예정일 변경 이력 · ${po.lines[etaLog].partNo}`} onClose={() => setEtaLog(null)} foot={<button className="btn" onClick={() => setEtaLog(null)}>닫기</button>}>
+          <table className="tbl"><thead><tr><th>변경일</th><th>담당</th><th>변경 전</th><th>변경 후</th><th className="r">차이</th><th>사유</th></tr></thead>
+            <tbody>{[...(po.lines[etaLog].etaLog ?? [])].reverse().map((h, k) => <tr key={k}><td>{h.at}</td><td>{h.by}</td><td>{h.from}</td><td><b>{h.to}</b></td><td className={`r ${h.to > h.from ? 'bad' : ''}`}>{h.to > h.from ? '+' : ''}{dateDiff(h.from, h.to)}일</td><td className="wrap">{h.reason}</td></tr>)}</tbody></table>
+          <div className="muted small mt">자동 계산값: {lineEta(po, po.lines[etaLog], s.prices).auto} (발주일 {po.date} + 품목 L/T)</div>
+        </Modal>
+      )}
     </div>
   )
 }
@@ -317,6 +385,7 @@ export function PoStatus() {
   return (
     <div className="screen">
       <PageHead crumb="구매" title="발주 현황" desc="프로젝트·Unit별로 BOM 대비 발주 진행률, 발주 금액과 예상 재료비를 봅니다." />
+      <GridBar name="발주 현황" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>프로젝트</th><th>Unit</th><th className="c">BOM</th><th className="r">품목</th><th className="r">발주완료</th><th style={{ width: 160 }}>발주율</th><th className="r">확정 발주서</th><th className="r">진행 중</th><th className="r">발주 금액</th><th className="r">예상 재료비</th><th /></tr></thead>

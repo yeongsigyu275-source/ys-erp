@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import * as M from './model'
+import { SEED_STOCK } from '../ops/model'
 import type { Approval, ApprovalKind, BomLine, DrawingFile, Eco, Ecn, Ecr, PurchaseOrder, Unit } from './model'
 
 export interface PlmState {
@@ -21,7 +22,7 @@ export interface PlmState {
 }
 
 const initial = (): PlmState => ({
-  projects: M.PROJECTS, units: M.UNITS, bom: M.BOM, history: M.HISTORY, drawings: M.DRAWINGS, stock: M.STOCK, prices: M.PRICES,
+  projects: M.PROJECTS, units: M.UNITS, bom: M.BOM, history: M.HISTORY, drawings: M.DRAWINGS, stock: Object.fromEntries([...new Set([...Object.keys(M.STOCK), ...Object.keys(SEED_STOCK)])].map((k) => [k, (M.STOCK[k] ?? 0) + (SEED_STOCK[k] ?? 0)])), prices: M.PRICES,
   orders: M.ORDERS, approvals: M.APPROVALS, ecrs: M.ECRS, ecos: M.ECOS, ecns: M.ECNS, drafts: {},
   seq: { po: M.ORDERS.length, ap: 7, ecr: 13, eco: 4, ecn: 3 },
 })
@@ -40,10 +41,12 @@ interface Api {
   patchLines: (patch: Record<string, Partial<BomLine>>) => void
   addDrawings: (files: DrawingFile[]) => void
   createPOs: (pos: Omit<PurchaseOrder, 'no'>[]) => string[]
+  /** 발주서 품목의 납기예정일(구매팀) 수정. 빈 값이면 자동값으로 되돌림 */
+  setPoEta: (poNo: string, idx: number, eta: string, reason: string) => void
   submit: (input: SubmitInput) => string
   decide: (approvalNo: string, ok: boolean, comment?: string) => void
   setPoStatus: (nos: string[], status: M.PoStatus) => void
-  addEcr: (e: Omit<Ecr, 'no' | 'date' | 'status'>) => void
+  addEcr: (e: Omit<Ecr, 'no' | 'date' | 'status'>) => string
   setEcr: (no: string, patch: Partial<Ecr>) => void
   addEco: (e: Omit<Eco, 'no' | 'date' | 'status'>) => string
   setEco: (no: string, patch: Partial<Eco>) => void
@@ -52,6 +55,13 @@ interface Api {
   addProject: (p: M.Project, units: { name: string; designer: string; copy?: string }[]) => void
   /** 배포된 BOM 개정본 저장 → ECO 초안 생성/갱신, ECO 번호 반환 */
   saveRevision: (projectNo: string, unitCode: string, lines: BomLine[], items: M.EcoItem[]) => string
+  /** 프로젝트 속성 변경 (진행 단계 등) — 영업·생산·출하 화면에서 사용 */
+  setProject: (no: string, patch: Partial<M.Project>) => void
+  setPrices: (partNos: string[], patch: Partial<M.PriceInfo>) => void
+  /** BOM 엑셀 업로드 = 품목 등록: 처음 보는 품번은 품목 자동 생성, 있는 품번은 엑셀에 적힌 승인·검사 값만 갱신 */
+  upsertItems: (items: ItemInput[], source: string) => { created: string[]; updated: string[] }
+  /** 재고 증감 (입고 +, 불출 −) */
+  adjustStock: (delta: Record<string, number>) => void
 }
 
 const Ctx = createContext<Api | null>(null)
@@ -127,6 +137,8 @@ const release = (s: PlmState, key: string, eco?: string) => {
   s.units = s.units.map((x) => (x === u ? { ...x, state: '배포', version, releasedAt: M.TODAY } : x))
 }
 
+export type ItemInput = { partNo: string; name: string; proc: M.Proc; approval?: M.PartApproval; limit: number; insp?: M.InspType }
+
 export function PlmProvider({ children, open }: { children: ReactNode; open: (screenId: string) => void }) {
   const [s, setS] = useState<PlmState>(initial)
   const [focus, setFocus] = useState<Record<string, string | undefined>>({})
@@ -156,10 +168,27 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
     saveUnitBom: (projectNo, unitCode, lines) => mutate((d) => {
       d.bom = [...d.bom.filter((l) => !(l.projectNo === projectNo && l.unitCode === unitCode)), ...lines]
     }),
-    patchLines: (patch) => mutate((d) => { d.bom = d.bom.map((l) => (patch[l.id] ? { ...l, ...patch[l.id] } : l)) }),
+    patchLines: (patch) => mutate((d) => {
+      d.bom = d.bom.map((l) => (patch[l.id] ? { ...l, ...patch[l.id] } : l))
+      // 구매 BOM에서 채운 업체·단가는 품목(단가 마스터)에도 저장
+      const byPart = new Map(d.bom.filter((l) => patch[l.id] && (patch[l.id].supplier || patch[l.id].price)).map((l) => [l.partNo, l]))
+      d.prices = d.prices.map((p) => { const l = byPart.get(p.partNo); return l ? { ...p, supplier: l.supplier || p.supplier, price: l.price || p.price, leadDays: p.leadDays || (l.proc === '가공' ? 14 : 7) } : p })
+    }),
     addDrawings: (files) => mutate((d) => {
       const keys = new Set(files.map((f) => f.fileName.toLowerCase()))
       d.drawings = [...d.drawings.filter((f) => !keys.has(f.fileName.toLowerCase())), ...files]
+    }),
+    setPoEta: (poNo, idx, eta, reason) => mutate((d) => {
+      d.orders = d.orders.map((o) => {
+        if (o.no !== poNo) return o
+        return { ...o, lines: o.lines.map((l, i) => {
+          if (i !== idx) return l
+          const { auto, buyer } = M.lineEta(o, l, d.prices)
+          const to = eta || auto
+          if (to === buyer) return l
+          return { ...l, eta: to === auto ? undefined : to, etaLog: [...(l.etaLog ?? []), { at: M.TODAY, by: M.ME, from: buyer, to, reason }] }
+        }) }
+      })
     }),
     createPOs: (pos) => {
       const nos: string[] = []
@@ -194,7 +223,7 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
       if (!ap.steps.some((x) => x.state === '대기')) { ap.status = '승인'; onApproved(d, ap) }
     }),
     setPoStatus: (nos, status) => mutate((d) => { d.orders = d.orders.map((o) => (nos.includes(o.no) ? { ...o, status } : o)) }),
-    addEcr: (e) => mutate((d) => { const no = nextNo(d, 'ecr', (n) => `ECR-26-${p3(n)}`); d.ecrs = [{ ...e, no, date: M.TODAY, status: '접수' }, ...d.ecrs] }),
+    addEcr: (e) => { let no = ''; mutate((d) => { no = nextNo(d, 'ecr', (n) => `ECR-26-${p3(n)}`); d.ecrs = [{ ...e, no, date: M.TODAY, status: '접수' }, ...d.ecrs] }); return no },
     setEcr: (no, patch) => mutate((d) => { d.ecrs = d.ecrs.map((e) => (e.no === no ? { ...e, ...patch } : e)) }),
     addEco: (e) => {
       let no = ''
@@ -227,6 +256,35 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
       })
       return no
     },
+    upsertItems: (items, source) => {
+      const created: string[] = []; const updated: string[] = []
+      mutate((d) => {
+        const list = [...d.prices]
+        items.filter((x) => x.partNo && x.proc !== '조립').forEach((x) => {
+          const i = list.findIndex((p) => p.partNo === x.partNo)
+          const patch: Partial<M.PriceInfo> = {}
+          if (x.approval) { patch.approval = x.approval; patch.limitQty = x.approval === '한도승인' ? x.limit : 0 }
+          if (x.insp) { const dflt = M.defaultInsp(x); patch.insp = x.insp; patch.sampleRate = x.insp === '샘플' ? (dflt.sampleRate || 10) : 0; patch.sampleMin = x.insp === '샘플' ? (dflt.sampleMin || 2) : 0; patch.qc = x.insp === '무검사' ? '-' : dflt.qc === '-' ? '강하은' : dflt.qc }
+          if (i >= 0) {
+            const o = list[i]
+            if (Object.entries(patch).some(([k, v]) => o[k as keyof M.PriceInfo] !== v)) { list[i] = { ...o, ...patch }; updated.push(x.partNo) }
+          } else {
+            const approval = x.approval || M.defaultApproval(x)
+            list.push({ partNo: x.partNo, name: x.name, proc: x.proc, supplier: '', price: 0, leadDays: 0, ...M.defaultInsp(x), approval, limitQty: approval === '한도승인' ? x.limit : 0, source, ...patch })
+            created.push(x.partNo)
+          }
+        })
+        d.prices = list
+      })
+      return { created, updated }
+    },
+    setPrices: (partNos, patch) => mutate((d) => { const set = new Set(partNos); d.prices = d.prices.map((p) => (set.has(p.partNo) ? { ...p, ...patch } : p)) }),
+    setProject: (no, patch) => mutate((d) => { d.projects = d.projects.map((p) => (p.no === no ? { ...p, ...patch } : p)) }),
+    adjustStock: (delta) => mutate((d) => {
+      const st = { ...d.stock }
+      Object.entries(delta).forEach(([k, v]) => { st[k] = Math.max(0, (st[k] ?? 0) + v) })
+      d.stock = st
+    }),
   }), [s, focus, toast, viewer, open, mutate])
 
   return (

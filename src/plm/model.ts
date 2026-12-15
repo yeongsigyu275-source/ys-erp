@@ -36,7 +36,13 @@ export interface BomLine {
 export interface BomVersion { version: number; releasedAt: string; eco?: string; lines: BomLine[] }
 export interface DrawingFile { fileName: string; partNo: string; rev: string; kind: DrawKind; size: number; uploadedAt: string; url?: string; real?: boolean }
 export type PoStatus = '작성중' | '결재중' | '발주확정' | '반려' | '취소'
-export interface PoLine { partNo: string; name: string; spec: string; material: string; proc: Proc; unitCode: string; qty: number; price: number; rev: string; bomVer: number; eco?: string }
+export interface PoLine { partNo: string; name: string; spec: string; material: string; proc: Proc; unitCode: string; qty: number; price: number; rev: string; bomVer: number; eco?: string; eta?: string /* 납기예정일(구매팀) */; etaLog?: EtaChange[] }
+export interface EtaChange { at: string; by: string; from: string; to: string; reason: string }
+export const ETA_REASONS = ['공급사 생산 지연', '공급사 회신 (납기 확정)', '자재 수급 지연', '조기 납품 가능', '운송 일정 변경', '사양·도면 확인 대기', '기타']
+/** 납기예정일(자동) = 발주일 + 품목 L/T, L/T가 없으면 발주서 희망 납기 */
+export const etaAuto = (po: { date: string; dueDate: string }, leadDays?: number) => (leadDays ? dateAdd(po.date, leadDays) : po.dueDate)
+/** 품목 한 줄의 납기예정일: 자동값과 구매팀 값(없으면 자동값) */
+export const lineEta = (po: { date: string; dueDate: string }, l: PoLine, prices: { partNo: string; leadDays: number }[]) => { const auto = etaAuto(po, prices.find((p) => p.partNo === l.partNo)?.leadDays); return { auto, buyer: l.eta ?? auto, changed: !!l.eta && l.eta !== auto } }
 export interface PurchaseOrder { no: string; date: string; supplier: string; projectNo: string; unitCode?: string; basis: '프로젝트' | 'Unit'; dueDate: string; buyer: string; status: PoStatus; approvalNo?: string; lines: PoLine[]; ecoFlag?: string }
 export type StepState = '기안' | '대기' | '승인' | '반려'
 export interface ApprovalStep { role: string; name: string; state: StepState; at?: string; comment?: string }
@@ -49,7 +55,32 @@ export interface Eco { no: string; date: string; ecrNos: string[]; title: string
 export interface EcnRecipient { target: string; kind: '부서' | '협력사'; state: '미확인' | '확인'; at?: string }
 export interface Ecn { no: string; ecoNo: string; date: string; title: string; recipients: EcnRecipient[] }
 export interface Supplier { name: string; kind: string; manager: string; tel: string; email: string; terms: string }
-export interface PriceInfo { partNo: string; supplier: string; price: number; leadDays: number }
+export type InspType = '전수' | '샘플' | '무검사'
+/** 품목 승인 상태: 승인 = 제한 없이 발주, 한도승인 = 한도 수량까지만, 미승인 = 발주 불가 */
+export type PartApproval = '승인' | '한도승인' | '미승인'
+export const PART_APPROVALS: PartApproval[] = ['승인', '한도승인', '미승인']
+/** 품목 (= 품목·단가 마스터 한 줄). 따로 등록하지 않아도 엑셀 BOM 업로드로 자동 생성됨 */
+export interface PriceInfo { partNo: string; name?: string; proc?: Proc; supplier: string; price: number; leadDays: number; insp: InspType; sampleRate: number; sampleMin: number; qc: string; approval: PartApproval; limitQty: number; source: string }
+/** 프로젝트 코드로 시작하는 품번(1248-0102020) = 그 프로젝트 전용 가공품, 메이커 품번 = 여러 프로젝트 공용 구매품 */
+export const partScope = (partNo: string) => (/^\d{4}-\d{7}$/.test(partNo) ? '전용' : '공용')
+/** 새 품목 승인 기본값: 전용 가공품은 도면 확정 전이라 미승인, 공용 구매품은 승인 */
+export const defaultApproval = (l: { partNo: string; proc: string }): PartApproval => (partScope(l.partNo) === '전용' && l.proc !== '구매' ? '미승인' : '승인')
+/** 품질담당자 (수입검사) */
+export const QC_STAFF = ['임지아', '강하은', '박도윤']
+export const QC_LEAD = '박도윤'
+/**
+ * 품목 유형별 검사 기본값. 품목 마스터가 없어도(엑셀 BOM 업로드로 처음 생긴 품번이어도) 이 규칙으로 정해지고,
+ * 품목·단가 마스터에서 품목마다 바꾼 값이 있으면 그 값이 우선합니다.
+ */
+export const defaultInsp = (l: { proc: string; name: string }): Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin' | 'qc'> => {
+  if (l.proc === '가공') return { insp: '전수', sampleRate: 0, sampleMin: 0, qc: '임지아' }
+  if (l.proc === '구매' && /(볼트|스크류|너트|와셔|핀|키|스페이서|커플링|베어링)/.test(l.name)) return { insp: '무검사', sampleRate: 0, sampleMin: 0, qc: '-' }
+  return l.proc === '소재' ? { insp: '샘플', sampleRate: 5, sampleMin: 1, qc: '강하은' } : { insp: '샘플', sampleRate: 10, sampleMin: 2, qc: '강하은' }
+}
+/** 입고 수량에 대한 검사 수량 */
+export const inspQty = (p: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'> | undefined, qty: number) =>
+  !p || p.insp === '전수' ? qty : p.insp === '무검사' ? 0 : Math.min(qty, Math.max(p.sampleMin, Math.ceil(qty * p.sampleRate / 100)))
+export const inspLabel = (p: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'>) => (p.insp === '샘플' ? `샘플 ${p.sampleRate}% (최소 ${p.sampleMin})` : p.insp)
 
 export const ME = '류영식'
 export const TODAY = '2026-12-12'
@@ -61,6 +92,7 @@ const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return se
 const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)]
 const int = (a: number, b: number) => Math.floor(rnd() * (b - a + 1)) + a
 const pad = (n: number, l: number) => String(n).padStart(l, '0')
+export const dateDiff = (a: string, b: string) => Math.round((new Date(b + 'T00:00:00').getTime() - new Date(a + 'T00:00:00').getTime()) / 86400000)
 export const dateAdd = (d: string, days: number) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + days); return x.toISOString().slice(0, 10) }
 
 // ---------- 기준정보 ----------
@@ -104,16 +136,20 @@ export const PROJECTS: Project[] = [
   { no: '1248', name: '2차전지 노칭 설비', customer: '대성모빌리티', equipment: 'NT-1248 노칭기', qty: 2, due: '2027-03-20', pm: '김민준', status: '설계중', orderDate: '2026-10-02' },
   { no: '1251', name: 'OLED 셀 검사 장비', customer: '유니온디스플레이', equipment: 'IV-1251 비전검사기', qty: 1, due: '2027-02-10', pm: '이서연', status: '제작중', orderDate: '2026-09-14' },
   { no: '1260', name: '로봇 용접 셀', customer: '서해중공업', equipment: 'RW-1260 용접셀', qty: 3, due: '2027-05-30', pm: '박지훈', status: '설계중', orderDate: '2026-11-20' },
+  { no: '1235', name: '이차전지 탭 용접기', customer: '그린에너지솔루션', equipment: 'TW-1235 탭 용접기', qty: 2, due: '2026-12-26', pm: '최유진', status: '설치중', orderDate: '2026-06-15' },
+  { no: '1229', name: '디스플레이 라미네이터', customer: '유니온디스플레이', equipment: 'LM-1229 라미네이터', qty: 1, due: '2026-10-31', pm: '정도윤', status: '완료', orderDate: '2026-04-02' },
 ]
 const UNIT_NAMES: Record<string, string[]> = {
   '1248': ['프레임 Unit', '공급 Unit', '노칭 Unit', '이송 Unit', '배출 Unit'],
   '1251': ['프레임 Unit', '로딩 Unit', '비전 Unit', '언로딩 Unit'],
   '1260': ['베이스 Unit', '지그 Unit', '로봇 Unit'],
+  '1235': [], '1229': [], // ERP 도입 전 설계 완료 (BOM 이관 전)
 }
 const UNIT_STATE: Record<string, Life[]> = {
   '1248': ['배포', '배포', '배포', '검토중', '작업중'],
   '1251': ['배포', '배포', '배포', '배포'],
   '1260': ['작업중', '작업중', '작업중'],
+  '1235': [], '1229': [],
 }
 
 export const makePartNo = (projectNo: string, unitCode: string, assy: number, seq: number) => `${projectNo}-${unitCode}${pad(assy, 2)}${pad(seq, 3)}`
@@ -201,11 +237,19 @@ BOM.filter((l) => l.proc === '구매' || l.proc === '소재').forEach((l) => { i
 export const PRICES: PriceInfo[] = []
 {
   const seen = new Set<string>()
-  BOM.filter((l) => l.proc !== '조립' && l.supplier).forEach((l) => {
+  BOM.filter((l) => l.proc !== '조립').forEach((l) => {
     if (seen.has(l.partNo)) return
     seen.add(l.partNo)
-    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10) })
+    PRICES.push({ partNo: l.partNo, name: l.name, proc: l.proc, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), ...defaultInsp(l), approval: '승인', limitQty: 0, source: '기존 품목' })
   })
+}
+// 데모: 1248 노칭 설비 일부 품목은 아직 승인 전 / 한도승인
+{
+  const set = (pn: string | undefined, approval: PartApproval, limitQty = 0, note = '') => { const p = PRICES.find((x) => x.partNo === pn); if (p) Object.assign(p, { approval, limitQty, source: note || p.source }) }
+  const mach = BOM.filter((l) => l.projectNo === '1248' && l.unitCode === '02' && l.proc === '가공')
+  set(mach[0]?.partNo, '미승인', 0, '1248-02 BOM 업로드')
+  set(mach[1]?.partNo, '한도승인', 2, '1248-02 BOM 업로드')
+  set(BOM.find((l) => l.projectNo === '1248' && l.unitCode === '02' && l.proc === '구매')?.partNo, '한도승인', 4)
 }
 
 // ---------- 기존 발주서 · 결재 ----------
@@ -239,6 +283,10 @@ export const APPROVALS: Approval[] = []
   APPROVALS.push({ no: 'AP-2612-0007', kind: '발주품의', title: '[1248 2차전지 노칭 설비] 프레임 Unit 가공품 발주 품의', drafter: ME, date: '2026-12-10', refs: pending.map((p) => p.no), amount: pending.reduce((a, p) => a + poAmount(p), 0), steps: steps('승인', '대기', '2026-12-11'), status: '진행중' })
   pending.forEach((p) => { p.approvalNo = 'AP-2612-0007' })
   APPROVALS.push({ no: 'AP-2612-0005', kind: 'BOM배포', title: '[1248] 이송 Unit BOM V0 배포 요청', drafter: '정도윤', date: '2026-12-09', refs: ['1248-04'], steps: [{ role: '기안', name: '정도윤', state: '기안', at: '2026-12-09' }, { role: '검토', name: `${ME} 과장`, state: '대기' }, { role: '승인', name: '김민준 팀장', state: '대기' }], status: '진행중' })
+}
+// 데모: 1251-03 발주 일부 품목은 구매팀이 공급업체 회신을 받아 납기를 늦춰 둠
+{
+  ORDERS.filter((o) => o.projectNo === '1251' && o.unitCode === '03').slice(0, 2).forEach((o, k) => { const l = o.lines[0]; const lt = PRICES.find((p) => p.partNo === l.partNo)?.leadDays; const auto = etaAuto(o, lt); l.eta = dateAdd(auto, k ? 3 : 7); l.etaLog = [{ at: dateAdd(o.date, 2), by: '오예린', from: auto, to: l.eta, reason: k ? '공급사 회신 (납기 확정)' : '공급사 생산 지연' }] })
 }
 
 // ---------- 설계변경 ----------
