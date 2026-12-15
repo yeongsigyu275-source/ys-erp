@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { LABOR_RATE, won, type Budget, type Expense } from './model'
 import { projectCost, useOps } from './store'
-import { Kpi, ProjectSelect, num } from './ui'
+import { GridBar, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 const Bar = ({ v, max, color }: { v: number; max: number; color: string }) => <div className="cbar"><i style={{ width: `${Math.min(100, v / Math.max(1, max) * 100)}%`, background: color }} /></div>
 
@@ -63,7 +63,7 @@ export function CostScreen() {
           <div className="section-title" style={{ marginTop: 0 }}>업체별 발주 금액 (재료비)</div>
           {bySup.length ? bySup.map(([k, v]) => <div key={k} className="sup-line"><span>{k}</span><Bar v={v} max={bySup[0][1]} color="#4fa3a5" /><b>{won(v)}</b></div>) : <div className="muted small">발주확정 건이 없습니다.</div>}
           <div className="section-title">경비 내역</div>
-          <table className="tbl"><tbody>{o.expenses.filter((e) => e.projectNo === cur.so.projectNo).map((e) => <tr key={e.id}><td>{e.date}</td><td>{e.category}</td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody></table>
+          <table className="tbl nono"><tbody>{o.expenses.filter((e) => e.projectNo === cur.so.projectNo).map((e) => <tr key={e.id}><td>{e.date}</td><td>{e.category}</td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody></table>
         </div></div>
       </div>
       {edit && (
@@ -88,6 +88,7 @@ export function ExpenseScreen() {
   const open = (projectNo: string) => setF({ date: TODAY, projectNo: projectNo || '1251', category: '출장비', desc: '', amount: 0 })
   useEffect(() => { if (focus.expense?.startsWith('new:')) { const p = focus.expense.slice(4); setPj(p); open(p) } }, [focus.expense])
   const rows = o.expenses.filter((e) => (!pj || e.projectNo === pj) && (!cat || e.category === cat)).sort((a, b) => b.date.localeCompare(a.date))
+  const chk = useChecks(rows.map((e) => String(e.id)))
   return (
     <div className="screen">
       <PageHead crumb="원가" title="경비 관리" desc="외주 가공·도장, 운송, 출장 등 프로젝트에 직접 들어간 경비 내역입니다. 새 경비는 [경비 등록]으로 등록하며, 등록 즉시 프로젝트 원가에 반영됩니다.">
@@ -97,9 +98,11 @@ export function ExpenseScreen() {
         <Field label="프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field>
         <Field label="구분"><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">전체</option>{['재료비', '외주비', '운송비', '출장비', '기타경비'].map((x) => <option key={x}>{x}</option>)}</select></Field>
       </div><div className="stat-row compact"><Kpi label="건수" value={rows.length} /><Kpi label="합계" value={`${fmt(rows.reduce((a, e) => a + e.amount, 0))}원`} /></div></div>
+      <GridBar name="경비내역" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
-        <table className="tbl"><thead><tr><th>일자</th><th>프로젝트</th><th className="c">구분</th><th>내용</th><th className="r">금액</th></tr></thead>
-          <tbody>{rows.map((e) => <tr key={e.id}><td>{e.date}</td><td>{e.projectNo}</td><td className="c"><Badge v={e.category} t="gray" /></td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody></table>
+        <table className="tbl"><thead><tr>{chk.head}<th>일자</th><th>프로젝트</th><th className="c">구분</th><th>내용</th><th className="r">금액</th></tr></thead>
+          <tbody>{rows.map((e) => <tr key={e.id} className={chk.has(String(e.id)) ? 'checked' : ''}>{chk.cell(String(e.id))}<td>{e.date}</td><td>{e.projectNo}</td><td className="c"><Badge v={e.category} t="gray" /></td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody>
+          <tfoot><tr><td /><td colSpan={4} className="c">합계</td><td className="r">{fmt(rows.reduce((a, e) => a + e.amount, 0))}</td></tr></tfoot></table>
       </div></div>
       {f && (
         <Modal title="경비 등록" onClose={() => setF(null)} foot={<><button className="btn" onClick={() => setF(null)}>취소</button><button className="btn primary" disabled={!f.desc || !f.amount} onClick={() => { addExpense(f); setF(null); setPj(f.projectNo); toast(`${f.projectNo} ${f.category} ${fmt(f.amount)}원을 등록했습니다.`) }}><Icon name="save" />등록</button></>}>

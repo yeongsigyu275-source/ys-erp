@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { PAY_TERMS, STAFF_SALES, quoteAmount, quoteCost, won, type Invoice, type Quote, type QuoteLine, type QuoteStatus } from './model'
 import { useOps } from './store'
-import { Empty, Jump, Kpi, num } from './ui'
+import { Empty, GridBar, Jump, Kpi, num, useChecks } from './ui'
 
 const blankQuote = (customer: string): Omit<Quote, 'no'> => ({ date: TODAY, customer, title: '', equipment: '', qty: 1, validUntil: dateAdd(TODAY, 30), owner: ME, status: '작성중', note: '', lines: [{ name: '', qty: 1, price: 0, cost: 0 }] })
 
@@ -104,7 +104,7 @@ function QuoteBody({ view, editable, set, setLine, draftNo }: { view: Omit<Quote
               </div>
               {view.status === '실주' && <div className="banner warn mt">실주 사유: {view.lostReason}</div>}
               <div className="section-title">견적 항목</div>
-              <table className="tbl">
+              <table className="tbl nono">
                 <thead><tr><th>#</th><th>항목 (Unit·용역)</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th><th className="r">예상 원가(단위)</th><th className="r">이익률</th>{editable && <th />}</tr></thead>
                 <tbody>{view.lines.map((l, i) => (
                   <tr key={i}>
@@ -176,7 +176,7 @@ function QuotePrint({ q, onClose }: { q: Quote; onClose: () => void }) {
           <table className="pd-sup"><tbody><tr><th>상호</th><td>(주)와이에스엔지니어링</td></tr><tr><th>대표</th><td>류영식</td></tr><tr><th>주소</th><td>경기도 화성시 동탄산단 7길 12</td></tr><tr><th>담당</th><td>{q.owner}</td></tr></tbody></table>
         </div>
         <p className="pd-total">합계 금액: 일금 {won(amt * 1.1)}원정 (VAT 포함)</p>
-        <table className="tbl"><thead><tr><th>No</th><th>품명</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
+        <table className="tbl nono"><thead><tr><th>No</th><th>품명</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
           <tbody>{q.lines.map((l, i) => <tr key={i}><td>{i + 1}</td><td>{l.name}</td><td className="r">{l.qty}</td><td className="r">{fmt(l.price)}</td><td className="r">{fmt(l.qty * l.price)}</td></tr>)}</tbody>
           <tfoot><tr><td colSpan={4}>공급가액</td><td className="r">{fmt(amt)}</td></tr><tr><td colSpan={4}>부가세</td><td className="r">{fmt(amt * 0.1)}</td></tr><tr><td colSpan={4}>합계</td><td className="r">{fmt(amt * 1.1)}</td></tr></tfoot>
         </table>
@@ -196,24 +196,27 @@ export function SalesOrderScreen() {
   const p = s.projects.find((x) => x.no === so?.projectNo)
   const inv = o.invoices.filter((x) => x.projectNo === so?.projectNo)
   const backlog = o.orders.filter((x) => x.status === '진행중').reduce((a, x) => a + x.amount, 0)
+  const chk = useChecks(o.orders.map((x) => x.no))
   return (
     <div className="screen">
       <PageHead crumb="영업" title="수주 관리" desc="확정된 수주와 연결된 프로젝트, 진행 단계, 대금 청구 현황입니다. 신규 수주는 견적 관리에서 '수주확정'으로 등록합니다.">
         <button className="btn primary" onClick={() => go('quote')}><Icon name="plus" />견적에서 수주 등록</button>
       </PageHead>
       <div className="stat-row compact"><Kpi label="진행 수주" value={o.orders.filter((x) => x.status === '진행중').length} /><Kpi label="수주 잔고" value={`${won(backlog / 1e6)}백만원`} /><Kpi label="올해 수주 총액" value={`${won(o.orders.reduce((a, x) => a + x.amount, 0) / 1e6)}백만원`} /></div>
+      <GridBar name="수주목록" total={o.orders.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>수주번호</th><th>수주일</th><th>고객사</th><th>프로젝트</th><th>설비</th><th className="r">대수</th><th className="r">수주금액</th><th>납기</th><th>PM</th><th className="c">진행 단계</th><th className="r">수금률</th><th className="c">상태</th></tr></thead>
+          <thead><tr>{chk.head}<th>수주번호</th><th>수주일</th><th>고객사</th><th>프로젝트</th><th>설비</th><th className="r">대수</th><th className="r">수주금액</th><th>납기</th><th>PM</th><th className="c">진행 단계</th><th className="r">수금률</th><th className="c">상태</th></tr></thead>
           <tbody>{o.orders.map((x) => {
             const pj = s.projects.find((y) => y.no === x.projectNo)
             const got = o.invoices.filter((i) => i.projectNo === x.projectNo && i.status === '수금완료').reduce((a, i) => a + i.amount, 0)
             return (
-              <tr key={x.no} className={`click ${x.no === cur ? 'sel' : ''}`} onClick={() => setCur(x.no)}>
-                <td><b>{x.no}</b></td><td>{x.date}</td><td>{x.customer}</td><td><Jump to="schedule" param={x.projectNo}>{x.projectNo} {x.title}</Jump></td><td>{x.equipment}</td><td className="r">{x.qty}</td><td className="r">{fmt(x.amount)}</td><td>{x.due}</td><td>{x.pm}</td>
+              <tr key={x.no} className={`click ${x.no === cur ? 'sel' : ''} ${chk.has(x.no) ? 'checked' : ''}`} onClick={() => setCur(x.no)}>
+                {chk.cell(x.no)}<td><Jump to="salesorder" param={x.no}>{x.no}</Jump></td><td>{x.date}</td><td>{x.customer}</td><td><Jump to="schedule" param={x.projectNo}>{x.projectNo} {x.title}</Jump></td><td>{x.equipment}</td><td className="r">{x.qty}</td><td className="r">{fmt(x.amount)}</td><td>{x.due}</td><td>{x.pm}</td>
                 <td className="c">{pj && <Badge v={pj.status} />}</td><td className="r">{Math.round(got / x.amount * 100)}%</td><td className="c"><Badge v={x.status} /></td>
               </tr>)
           })}</tbody>
+          <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={3} /><td className="r">{o.orders.reduce((a, x) => a + x.qty, 0)}</td><td className="r">{fmt(o.orders.reduce((a, x) => a + x.amount, 0))}</td><td colSpan={5} className="r">{o.orders.length}건</td></tr></tfoot>
         </table>
       </div></div>
       {so && p && (
@@ -244,6 +247,14 @@ export function BillingScreen() {
   const rows = o.invoices.filter((i) => (!pj || i.projectNo === pj) && (!st || i.status === st)).sort((a, b) => a.plannedDate.localeCompare(b.plannedDate))
   const sum = (f: (i: Invoice) => boolean) => o.invoices.filter((i) => (!pj || i.projectNo === pj) && f(i)).reduce((a, i) => a + i.amount, 0)
   const due = o.invoices.filter((i) => i.status === '청구예정' && i.plannedDate <= TODAY)
+  const chk = useChecks(rows.map((i) => i.no))
+  const pickedInv = o.invoices.filter((i) => chk.picked.includes(i.no))
+  const bulk = (st: Invoice['status']) => {
+    const list = pickedInv.filter((i) => i.status === st)
+    if (!list.length) { toast(st === '청구예정' ? '선택한 건 중 청구예정 건이 없습니다.' : '선택한 건 중 발행 건이 없습니다.'); return }
+    list.forEach((i) => (st === '청구예정' ? issueInvoice(i.no) : collect(i.no)))
+    chk.clear(); toast(`${list.length}건을 ${st === '청구예정' ? '계산서 발행' : '수금 등록'} 처리했습니다.`)
+  }
   return (
     <div className="screen">
       <PageHead crumb="영업" title="매출·수금" desc="수주 시 만들어진 계약금·중도금·잔금 청구 일정입니다. 세금계산서를 발행하면 매출로, 입금을 확인하면 수금으로 잡힙니다. 고객 인수가 끝나면 잔금 청구일이 당일로 당겨집니다." />
@@ -259,16 +270,21 @@ export function BillingScreen() {
         </div>
       </div>
       {due.length > 0 && <div className="banner warn">청구일이 지난 미발행 건이 {due.length}건 있습니다: {due.map((i) => `${i.projectNo} ${i.milestone}`).join(', ')}</div>}
+      <GridBar name="매출수금" total={rows.length} picked={chk.picked.length}>
+        <button className="btn" disabled={!pickedInv.some((i) => i.status === '청구예정')} onClick={() => bulk('청구예정')}>선택 계산서 발행</button>
+        <button className="btn" disabled={!pickedInv.some((i) => i.status === '발행')} onClick={() => bulk('발행')}>선택 수금 등록</button>
+      </GridBar>
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>청구번호</th><th>프로젝트</th><th>고객사</th><th>구분</th><th className="r">비율</th><th className="r">공급가액</th><th className="r">부가세</th><th>청구 예정일</th><th>발행일</th><th>수금일</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>청구번호</th><th>프로젝트</th><th>고객사</th><th>구분</th><th className="r">비율</th><th className="r">공급가액</th><th className="r">부가세</th><th>청구 예정일</th><th>발행일</th><th>수금일</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((i) => (
-            <tr key={i.no} className={i.status === '청구예정' && i.plannedDate <= TODAY ? 'blocked' : ''}>
-              <td>{i.no}</td><td>{i.projectNo}</td><td>{i.customer}</td><td>{i.milestone}</td><td className="r">{i.rate ? `${i.rate}%` : '-'}</td><td className="r">{fmt(i.amount)}</td><td className="r">{fmt(i.amount * 0.1)}</td><td>{i.plannedDate}</td><td>{i.issueDate ?? ''}</td><td>{i.collectedAt ?? ''}</td>
+            <tr key={i.no} className={`${i.status === '청구예정' && i.plannedDate <= TODAY ? 'blocked' : ''} ${chk.has(i.no) ? 'checked' : ''}`}>
+              {chk.cell(i.no)}<td>{i.no}</td><td>{i.projectNo}</td><td>{i.customer}</td><td>{i.milestone}</td><td className="r">{i.rate ? `${i.rate}%` : '-'}</td><td className="r">{fmt(i.amount)}</td><td className="r">{fmt(i.amount * 0.1)}</td><td>{i.plannedDate}</td><td>{i.issueDate ?? ''}</td><td>{i.collectedAt ?? ''}</td>
               <td className="c"><Badge v={i.status} /></td>
               <td>{i.status === '청구예정' && <button className="btn sm" onClick={() => { issueInvoice(i.no); toast(`${i.no} 전자세금계산서를 발행했습니다 (공급가 ${won(i.amount)}원).`) }}>계산서 발행</button>}
                 {i.status === '발행' && <button className="btn sm primary" onClick={() => { collect(i.no); toast(`${i.no} 수금 ${won(i.amount * 1.1)}원을 등록했습니다.`) }}>수금 등록</button>}</td>
             </tr>))}</tbody>
+          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{fmt(rows.reduce((a, i) => a + i.amount, 0))}</td><td className="r">{fmt(rows.reduce((a, i) => a + i.amount * 0.1, 0))}</td><td colSpan={5} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
     </div>

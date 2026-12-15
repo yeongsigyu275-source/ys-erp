@@ -6,6 +6,7 @@ import { PlmProvider, usePlm } from './plm/store'
 import DrawingViewerModal from './plm/DrawingViewer'
 import { OpsProvider } from './ops/store'
 import './ops/ops.css'
+import './theme-a.css'
 
 function Bell() {
   const { s, go } = usePlm()
@@ -58,9 +59,10 @@ export default function App() {
             ))}
           </nav>
           <div className="topbar-right">
-            <span className="company">설비사업부</span>
+            <span className="company">(주)와이에스엔지니어링 · 설비사업부</span>
             <Bell />
-            <div className="avatar" title="류영식">류</div>
+            <span className="user-name"><b>류영식</b> 님</span>
+            <button className="logout" onClick={() => window.location.reload()} title="데모 데이터를 처음 상태로 되돌립니다">로그아웃</button>
           </div>
         </header>
 
@@ -89,7 +91,7 @@ export default function App() {
                           return (
                             <div key={s.id}>
                               {head && <div className="menu-sub">{head}</div>}
-                              <button className={tabs[active] === s.id ? 'on' : ''} onClick={() => open(s.id)}>{s.title}{s.star && <i className="star">★</i>}</button>
+                              <button className={tabs[active] === s.id ? 'on' : ''} onClick={() => open(s.id)}><span className="mi">{s.title}</span>{s.star && <i className="star">★</i>}</button>
                             </div>
                           )
                         })}
@@ -98,8 +100,14 @@ export default function App() {
                   </div>
                 )
               })}
+              {!menuQuery && (
+                <div className="menu-group menu-fav">
+                  <div className="menu-l1"><Icon name="star" /><span className="lbl">즐겨찾기</span></div>
+                  <div className="menu-l2">{MODULES.flatMap((m) => m.screens.filter((s) => s.star)).slice(0, 8).map((s) => <button key={s.id} className={tabs[active] === s.id ? 'on' : ''} onClick={() => open(s.id)}><span className="mi">{s.title}</span></button>)}</div>
+                </div>
+              )}
             </div>
-            <div className="sidebar-foot">v0.4 동작 데모 · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v0.5 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">

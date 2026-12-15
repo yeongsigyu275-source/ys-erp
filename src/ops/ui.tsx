@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
+import { Icon } from '../Icon'
 import { usePlm } from '../plm/store'
 
 export const Progress = ({ v, w = 90 }: { v: number; w?: number }) => (
@@ -30,3 +31,37 @@ export function Jump({ to, param, children }: { to: string; param?: string; chil
 }
 
 export const num = (v: string) => Number(v.replace(/[^0-9.-]/g, '')) || 0
+
+/** 그리드 체크박스 선택 */
+export function useChecks(keys: string[]) {
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const live = keys.filter((k) => sel.has(k))
+  const all = keys.length > 0 && live.length === keys.length
+  const toggle = (k: string) => setSel((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  return {
+    picked: live,
+    has: (k: string) => sel.has(k),
+    clear: () => setSel(new Set()),
+    head: <th className="ck"><input type="checkbox" aria-label="전체 선택" checked={all} onChange={() => setSel(all ? new Set() : new Set(keys))} /></th>,
+    cell: (k: string) => <td className="ck" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label="선택" checked={sel.has(k)} onChange={() => toggle(k)} /></td>,
+  }
+}
+
+/** 그리드 위 줄: 데이터 탭(총·선택 건수) + 버튼 묶음(엑셀 포함) */
+export function GridBar({ total, picked, children, name }: { total: number; picked?: number; children?: ReactNode; name: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const excel = () => {
+    const table = ref.current?.nextElementSibling?.querySelector('table')
+    if (!table) return
+    const rows = [...table.querySelectorAll('tr')].map((tr) => [...tr.querySelectorAll('th,td')].filter((c) => !c.classList.contains('ck')).map((c) => `"${(c.textContent ?? '').replace(/"/g, '""').trim()}"`).join(','))
+    const blob = new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob); a.download = `${name}.csv`; a.click()
+  }
+  return (
+    <div className="grid-bar" ref={ref}>
+      <div className="tabs"><span>데이터<em>총 {total}건{picked ? ` · 선택 ${picked}건` : ''}</em></span></div>
+      <div className="btns">{children}<button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
+    </div>
+  )
+}

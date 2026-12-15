@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { ENGINEERS, INSTALL_STEPS, type AsTicket } from './model'
 import { useOps } from './store'
-import { Empty, Kpi, ProjectSelect, Progress, num } from './ui'
+import { Empty, GridBar, Kpi, ProjectSelect, Progress, num, useChecks } from './ui'
 
 /** 출하 관리: FAT 합격 호기만 출하 지시 → 출하 완료 시 설치 건 자동 생성 */
 export function ShipScreen() {
@@ -23,6 +23,7 @@ export function ShipScreen() {
   const avail = machines.filter((m) => fatOk(m) && !hasShip(m))
   const [f, setF] = useState({ machine: 0, planDate: dateAdd(TODAY, 3), carrier: '한진정밀물류', vehicle: '11톤 무진동' })
   const sh = o.shipments.find((x) => x.no === done)
+  const chk = useChecks(o.shipments.map((x) => x.no))
   return (
     <div className="screen">
       <PageHead crumb="출하·설치" title="출하 관리" desc="FAT에 합격한 호기만 출하 지시를 낼 수 있습니다. 출하 완료를 누르면 운송비가 프로젝트 경비로 잡히고, 현장 설치·시운전 건이 자동으로 만들어집니다.">
@@ -33,15 +34,17 @@ export function ShipScreen() {
           const shp = o.shipments.find((x) => x.projectNo === pj && x.machine === m)
           return <div key={m} className="mc"><b>{m}호기</b><span>FAT {fatOk(m) ? <Badge v="합격" /> : <Badge v="미완료" t="gray" />}</span><span>출하 {shp ? <Badge v={shp.status} /> : <Badge v="미지시" t="gray" />}</span></div>
         })}</div></div>
+      <GridBar name="출하목록" total={o.shipments.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>출하번호</th><th>프로젝트</th><th>고객사</th><th className="c">호기</th><th>출하 예정일</th><th>출하일</th><th>설치 현장</th><th>운송사</th><th>차량</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>출하번호</th><th>프로젝트</th><th>고객사</th><th className="c">호기</th><th>출하 예정일</th><th>출하일</th><th>설치 현장</th><th>운송사</th><th>차량</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{o.shipments.map((x) => {
             const pr = s.projects.find((y) => y.no === x.projectNo)
             return (
-              <tr key={x.no}><td><b>{x.no}</b></td><td>{x.projectNo} {pr?.name}</td><td>{pr?.customer}</td><td className="c">{x.machine}</td><td>{x.planDate}</td><td>{x.shipDate ?? ''}</td><td>{x.site}</td><td>{x.carrier}</td><td>{x.vehicle}</td><td className="c"><Badge v={x.status} /></td>
+              <tr key={x.no} className={chk.has(x.no) ? 'checked' : ''}>{chk.cell(x.no)}<td><b>{x.no}</b></td><td>{x.projectNo} {pr?.name}</td><td>{pr?.customer}</td><td className="c">{x.machine}</td><td>{x.planDate}</td><td>{x.shipDate ?? ''}</td><td>{x.site}</td><td>{x.carrier}</td><td>{x.vehicle}</td><td className="c"><Badge v={x.status} /></td>
                 <td>{x.status === '출하대기' ? <button className="btn sm primary" onClick={() => setDone(x.no)}>출하 완료</button> : <button className="btn sm" onClick={() => go('install')}>설치 현황</button>}</td></tr>)
           })}</tbody>
+          <tfoot><tr><td /><td colSpan={3} className="c">합계</td><td className="c">{o.shipments.length}대</td><td colSpan={6} className="r">출하완료 {o.shipments.filter((x) => x.status === '출하완료').length} · 대기 {o.shipments.filter((x) => x.status === '출하대기').length}</td><td /></tr></tfoot>
         </table>
       </div></div>
       {show && (
@@ -129,6 +132,7 @@ export function AsScreen() {
   const [nf, setNf] = useState({ projectNo: done[0]?.no ?? '', machine: 1, symptom: '' })
   const warranty = (projectNo: string, machine: number) => { const i = o.installs.find((x) => x.projectNo === projectNo && x.machine === machine); return !i?.end || dateDiff(i.end, TODAY) <= 365 }
   const rows = o.as.filter((t) => !st || t.status === st)
+  const chk = useChecks(rows.map((t) => t.no))
   const nextLabel: Record<string, string> = { 접수: '엔지니어 배정', 배정: '처리 시작', 처리중: '처리 완료' }
   return (
     <div className="screen">
@@ -137,12 +141,14 @@ export function AsScreen() {
       </PageHead>
       <div className="search-panel"><div className="search-fields"><Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as AsTicket['status'] | '')}><option value="">전체</option>{['접수', '배정', '처리중', '완료'].map((x) => <option key={x}>{x}</option>)}</select></Field></div>
         <div className="stat-row compact">{(['접수', '배정', '처리중', '완료'] as const).map((x) => <Kpi key={x} label={x} value={o.as.filter((t) => t.status === x).length} />)}</div></div>
+      <GridBar name="AS목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>A/S 번호</th><th>접수일</th><th>고객사</th><th>설비</th><th>증상·요청</th><th className="c">구분</th><th>엔지니어</th><th>방문일</th><th>조치 내용</th><th className="r">청구액</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>A/S 번호</th><th>접수일</th><th>고객사</th><th>설비</th><th>증상·요청</th><th className="c">구분</th><th>엔지니어</th><th>방문일</th><th>조치 내용</th><th className="r">청구액</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((t) => (
-            <tr key={t.no}><td><b>{t.no}</b></td><td>{t.date}</td><td>{t.customer}</td><td>{t.projectNo} {t.machine}호기</td><td className="wrap">{t.symptom}</td><td className="c"><Badge v={t.paid ? '유상' : '무상'} t={t.paid ? 'amber' : 'gray'} /></td><td>{t.engineer ?? ''}</td><td>{t.visitDate ?? ''}</td><td className="wrap">{t.action ?? ''}</td><td className="r">{t.cost ? fmt(t.cost) : ''}</td><td className="c"><Badge v={t.status} /></td>
+            <tr key={t.no} className={chk.has(t.no) ? 'checked' : ''}>{chk.cell(t.no)}<td><b>{t.no}</b></td><td>{t.date}</td><td>{t.customer}</td><td>{t.projectNo} {t.machine}호기</td><td className="wrap">{t.symptom}</td><td className="c"><Badge v={t.paid ? '유상' : '무상'} t={t.paid ? 'amber' : 'gray'} /></td><td>{t.engineer ?? ''}</td><td>{t.visitDate ?? ''}</td><td className="wrap">{t.action ?? ''}</td><td className="r">{t.cost ? fmt(t.cost) : ''}</td><td className="c"><Badge v={t.status} /></td>
               <td>{t.status !== '완료' ? <button className="btn sm" onClick={() => setAct({ ...t, engineer: t.engineer ?? ENGINEERS[0], visitDate: t.visitDate ?? dateAdd(TODAY, 2), action: t.action ?? '' })}>{nextLabel[t.status]}</button> : t.paid && t.cost ? <button className="btn sm" onClick={() => go('billing', t.projectNo)}>청구</button> : null}</td></tr>))}</tbody>
+          <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={7} /><td className="r">{fmt(rows.reduce((a, t) => a + t.cost, 0))}</td><td colSpan={2} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
       {show && (

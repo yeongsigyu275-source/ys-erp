@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, DrawIcons, Field, Modal, PageHead } from '../plm/ui'
 import { INSPECTORS, type Fat, type FatResult, type Ncr } from './model'
 import { useOps } from './store'
-import { Empty, Jump, Kpi, ProjectSelect, num } from './ui'
+import { Empty, GridBar, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 수입검사: 입고분 합격/불합격 판정 → 합격분만 재고 반영, 불량은 부적합(NCR) 자동 등록 */
 export function IqcScreen() {
@@ -108,7 +108,7 @@ export function FatScreen() {
                 <button className="btn primary" onClick={save}><Icon name="save" />결과 저장</button>
               </div></div>
             <div className="muted">고객 {p.customer} · 입회 {f.witness} · 검사자 {f.inspector} · 검사일 {f.date}</div>
-            <table className="tbl mt">
+            <table className="tbl nono mt">
               <thead><tr><th>#</th><th>검사 항목</th><th className="c">판정</th><th>비고</th></tr></thead>
               <tbody>{items.map((it, i) => (
                 <tr key={it.name}><td>{i + 1}</td><td>{it.name}</td>
@@ -159,6 +159,7 @@ export function NcrScreen() {
   const [show, setShow] = useState(false)
   const [nf, setNf] = useState({ projectNo: '1251', source: '공정' as Ncr['source'], partNo: '', qty: 1, desc: '' })
   const rows = o.ncrs.filter((n) => !st || n.status === st)
+  const chk = useChecks(rows.map((n) => n.no))
   return (
     <div className="screen">
       <PageHead crumb="품질" title="부적합(NCR) 관리" desc="수입검사·공정·FAT·고객 클레임에서 나온 부적합을 등록하고 처리 방안(재작업·반품·특채·폐기), 원인, 대책을 기록해 종결합니다. 설계 원인이면 설계변경 요청(ECR)으로 바로 넘깁니다.">
@@ -166,14 +167,16 @@ export function NcrScreen() {
       </PageHead>
       <div className="search-panel"><div className="search-fields"><Field label="상태"><select value={st} onChange={(e) => setSt(e.target.value as Ncr['status'] | '')}><option value="">전체</option><option>등록</option><option>조치중</option><option>종결</option></select></Field></div>
         <div className="stat-row compact">{(['등록', '조치중', '종결'] as const).map((x) => <Kpi key={x} label={x} value={o.ncrs.filter((n) => n.status === x).length} tone={x === '등록' ? 'warn' : undefined} />)}</div></div>
+      <GridBar name="부적합목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>NCR</th><th>발생일</th><th className="c">출처</th><th>프로젝트</th><th>품번/항목</th><th className="r">수량</th><th>내용</th><th className="c">처리</th><th>담당</th><th>ECR</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>NCR</th><th>발생일</th><th className="c">출처</th><th>프로젝트</th><th>품번/항목</th><th className="r">수량</th><th>내용</th><th className="c">처리</th><th>담당</th><th>ECR</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((n) => (
-            <tr key={n.no} className="click" onClick={() => setEdit({ ...n })}>
-              <td><b>{n.no}</b></td><td>{n.date}</td><td className="c">{n.source}</td><td>{n.projectNo}</td><td>{n.partNo !== '-' ? `${n.partNo} ` : ''}{n.name}</td><td className="r">{n.qty}</td><td className="wrap">{n.desc}</td><td className="c"><Badge v={n.disposition} t={n.disposition === '미정' ? 'red' : 'gray'} /></td><td>{n.owner}</td>
+            <tr key={n.no} className={`click ${chk.has(n.no) ? 'checked' : ''}`} onClick={() => setEdit({ ...n })}>
+              {chk.cell(n.no)}<td><span className="link">{n.no}</span></td><td>{n.date}</td><td className="c">{n.source}</td><td>{n.projectNo}</td><td>{n.partNo !== '-' ? `${n.partNo} ` : ''}{n.name}</td><td className="r">{n.qty}</td><td className="wrap">{n.desc}</td><td className="c"><Badge v={n.disposition} t={n.disposition === '미정' ? 'red' : 'gray'} /></td><td>{n.owner}</td>
               <td>{n.ecrNo && <Jump to="ecr">{n.ecrNo}</Jump>}</td><td className="c"><Badge v={n.status} /></td><td><button className="btn sm">처리</button></td>
             </tr>))}</tbody>
+          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, n) => a + n.qty, 0)}</td><td colSpan={6} className="r">{rows.length}건 (미종결 {rows.filter((n) => n.status !== '종결').length})</td></tr></tfoot>
         </table>
       </div></div>
       {edit && (

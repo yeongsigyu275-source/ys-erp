@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { STAGES, won, type Customer } from './model'
 import { phaseProgress, useOps } from './store'
-import { Kpi, Progress } from './ui'
+import { GridBar, Kpi, Progress, useChecks } from './ui'
 
 const SCENARIO: { title: string; desc: string; to: string; param?: string }[] = [
   { title: '견적 → 수주확정', desc: 'QT-2611-009(한빛전자)를 열어 [수주확정]. 프로젝트·Unit·예산·청구 일정이 자동 생성됩니다.', to: 'quote', param: 'QT-2611-009' },
@@ -93,20 +93,23 @@ export function CustomerScreen() {
   const { o, saveCustomer } = useOps()
   const [edit, setEdit] = useState<{ c: Customer; orig?: string } | null>(null)
   const blank: Customer = { name: '', bizNo: '', ceo: '', manager: '', tel: '', email: '', site: '', grade: 'B' }
+  const chk = useChecks(o.customers.map((c) => c.name))
   return (
     <div className="screen">
       <PageHead crumb="기준정보" title="고객사 관리" desc="고객사 기본 정보와 설치 현장 주소입니다. 견적·수주·출하(설치 현장)·A/S에서 이 정보를 씁니다.">
         <button className="btn primary" onClick={() => setEdit({ c: blank })}><Icon name="plus" />고객사 등록</button>
       </PageHead>
+      <GridBar name="고객사" total={o.customers.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>고객사</th><th className="c">등급</th><th>사업자번호</th><th>대표</th><th>담당자</th><th>연락처</th><th>이메일</th><th>설치 현장</th><th className="r">수주</th><th className="r">수주 금액</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>고객사</th><th className="c">등급</th><th>사업자번호</th><th>대표</th><th>담당자</th><th>연락처</th><th>이메일</th><th>설치 현장</th><th className="r">수주</th><th className="r">수주 금액</th><th /></tr></thead>
           <tbody>{o.customers.map((c) => {
             const os = o.orders.filter((x) => x.customer === c.name)
             return (
-              <tr key={c.name}><td><b>{c.name}</b></td><td className="c"><Badge v={c.grade} t={c.grade === 'A' ? 'green' : c.grade === 'B' ? 'blue' : 'gray'} /></td><td>{c.bizNo}</td><td>{c.ceo}</td><td>{c.manager}</td><td>{c.tel}</td><td>{c.email}</td><td>{c.site}</td><td className="r">{os.length}</td><td className="r">{won(os.reduce((a, x) => a + x.amount, 0))}</td>
+              <tr key={c.name} className={chk.has(c.name) ? 'checked' : ''}>{chk.cell(c.name)}<td><b>{c.name}</b></td><td className="c"><Badge v={c.grade} t={c.grade === 'A' ? 'green' : c.grade === 'B' ? 'blue' : 'gray'} /></td><td>{c.bizNo}</td><td>{c.ceo}</td><td>{c.manager}</td><td>{c.tel}</td><td>{c.email}</td><td>{c.site}</td><td className="r">{os.length}</td><td className="r">{won(os.reduce((a, x) => a + x.amount, 0))}</td>
                 <td><button className="btn sm" onClick={() => setEdit({ c: { ...c }, orig: c.name })}>수정</button></td></tr>)
           })}</tbody>
+          <tfoot><tr><td /><td colSpan={8} className="c">합계</td><td className="r">{o.orders.length}</td><td className="r">{won(o.orders.reduce((a, x) => a + x.amount, 0))}</td><td /></tr></tfoot>
         </table>
       </div></div>
       {edit && (

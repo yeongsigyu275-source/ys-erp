@@ -5,7 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
 import { receivedQty, useOps } from './store'
-import { Empty, Jump, Kpi, ProjectSelect, num } from './ui'
+import { Empty, GridBar, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 입고 처리: 발주확정 발주서 기준으로 입고 수량을 등록 → 수입검사 대기 */
 export function ReceiveScreen() {
@@ -106,6 +106,7 @@ export function StockScreen() {
   }).filter((r) => (r.on > 0 || r.al > 0) && (!q || (r.partNo + r.name).toLowerCase().includes(q.toLowerCase())) && (!proc || r.proc === proc) && (!onlyShort || r.avail < 0))
     .sort((a, b) => a.avail - b.avail || a.partNo.localeCompare(b.partNo))
   const value = rows.reduce((a, r) => a + r.on * r.price, 0)
+  const chk = useChecks(rows.map((r) => r.partNo))
   return (
     <div className="screen">
       <PageHead crumb="자재·재고" title="재고 현황" desc="현재고(입고 − 불출 ± 조정)와 진행 중 작업지시의 미불출 소요량(할당)을 비교합니다. 가용이 마이너스면 불출 전에 입고되어야 할 수량입니다." />
@@ -117,15 +118,17 @@ export function StockScreen() {
         </div>
         <div className="stat-row compact"><Kpi label="품목" value={rows.length} /><Kpi label="재고 금액" value={`${fmt(Math.round(value / 1000))}천원`} /><Kpi label="가용 부족" value={rows.filter((r) => r.avail < 0).length} tone="bad" /></div>
       </div>
+      <GridBar name="재고현황" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>품번</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th>구분</th><th className="r">현재고</th><th className="r">할당(미불출)</th><th className="r">가용</th><th className="r">단가</th><th className="r">재고금액</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>품번</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th>구분</th><th className="r">현재고</th><th className="r">할당(미불출)</th><th className="r">가용</th><th className="r">단가</th><th className="r">재고금액</th><th /></tr></thead>
           <tbody>{rows.map((r) => (
-            <tr key={r.partNo}>
-              <td>{r.partNo}</td><td>{r.name}</td><td>{r.spec}</td><td className="c"><span className={`proc p-${r.proc}`}>{r.proc}</span></td><td>{r.projectNo === '공용' ? '공용 재고' : `프로젝트 ${r.projectNo}`}</td>
+            <tr key={r.partNo} className={chk.has(r.partNo) ? 'checked' : ''}>
+              {chk.cell(r.partNo)}<td>{r.partNo}</td><td>{r.name}</td><td>{r.spec}</td><td className="c"><span className={`proc p-${r.proc}`}>{r.proc}</span></td><td>{r.projectNo === '공용' ? '공용 재고' : `프로젝트 ${r.projectNo}`}</td>
               <td className="r">{r.on}</td><td className="r">{r.al || ''}</td><td className={`r ${r.avail < 0 ? 'bad' : ''}`}>{r.avail}</td><td className="r">{fmt(r.price)}</td><td className="r">{fmt(r.on * r.price)}</td>
               <td><button className="btn sm" onClick={() => setAdj({ partNo: r.partNo, qty: 0, reason: '실사 차이' })}>조정</button></td>
             </tr>))}</tbody>
+          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, r) => a + r.on, 0)}</td><td className="r">{rows.reduce((a, r) => a + r.al, 0)}</td><td /><td /><td className="r">{fmt(value)}</td><td /></tr></tfoot>
         </table>
         {!rows.length && <Empty>조건에 맞는 재고가 없습니다.</Empty>}
       </div></div>
@@ -236,12 +239,14 @@ export function LedgerScreen() {
         <Field label="프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field>
         <Field label="품번/참조"><input value={q} onChange={(e) => setQ(e.target.value)} /></Field>
       </div><div className="stat-row compact"><Kpi label="입고" value={rows.filter((m) => m.type === '입고').reduce((a, m) => a + m.qty, 0)} /><Kpi label="불출" value={-rows.filter((m) => m.type === '불출').reduce((a, m) => a + m.qty, 0)} /></div></div>
+      <GridBar name="재고수불부" total={rows.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
           <thead><tr><th>일자</th><th className="c">구분</th><th>품번</th><th>품명</th><th className="r">수량</th><th>프로젝트</th><th>참조</th></tr></thead>
           <tbody>{rows.map((m, i) => (
             <tr key={i}><td>{m.date}</td><td className="c"><Badge v={m.type} t={m.type === '입고' ? 'green' : m.type === '불출' ? 'blue' : 'amber'} /></td><td>{m.partNo}</td><td>{m.name}</td><td className={`r ${m.qty < 0 ? 'bad' : ''}`}>{m.qty > 0 ? `+${m.qty}` : m.qty}</td><td>{m.projectNo ?? ''}</td>
               <td>{m.ref.startsWith('GR-') ? <Jump to="iqc" param={m.ref}>{m.ref}</Jump> : m.ref.startsWith('WO-') ? <Jump to="issue" param={m.ref}>{m.ref}</Jump> : m.ref}</td></tr>))}</tbody>
+          <tfoot><tr><td colSpan={4} className="c">증감 합계</td><td className="r">{rows.reduce((a, m) => a + m.qty, 0)}</td><td colSpan={2} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
     </div>
