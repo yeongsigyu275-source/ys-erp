@@ -4,9 +4,21 @@ import { Icon } from '../Icon'
 import { DESIGNERS, ME, TODAY, dateAdd, fmt, lineId, unitKey, unitQty, type BomLine, type EcoItem } from './model'
 import ProjectTree, { type Sel } from './ProjectTree'
 import { SHEET_COLS, TEMPLATE_CSV, autoNumber, emptyRow, isEmpty, lineToRow, normalize, parseCsv, parseTsv, tableToRows, validate, PROCS, type SheetKey, type SheetRow } from './sheet'
-import { latestDrawings, usePlm } from './store'
+import { latestDrawings, usePlm, type ItemInput } from './store'
 import { DrawingMatcher } from './Drawings'
 import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
+
+/** 시트 행 → 품목 등록 입력 (승인상태·한도·검사구분) */
+const rowsToItems = (rows: SheetRow[]): ItemInput[] => rows.filter((r) => !isEmpty(r) && r.partNo && r.proc !== '조립').map((r) => ({ partNo: r.partNo, name: r.name, proc: r.proc as ItemInput['proc'], approval: (r.approval || undefined) as ItemInput['approval'], limit: Number(r.limit) || 0, insp: (r.insp || undefined) as ItemInput['insp'] }))
+const itemMsg = (r: { created: string[]; updated: string[] }) => (r.created.length || r.updated.length ? ` 품목 자동 등록 ${r.created.length}개${r.updated.length ? ` · 승인/검사 갱신 ${r.updated.length}개` : ''}.` : '')
+
+/** 품목 승인 상태 배지 */
+export function ApprovalBadge({ partNo }: { partNo: string }) {
+  const { s } = usePlm()
+  const p = s.prices.find((x) => x.partNo === partNo)
+  if (!p) return null
+  return <span title={p.source}><Badge v={p.approval === '한도승인' ? `한도 ${p.limitQty}` : p.approval} t={p.approval === '승인' ? 'green' : p.approval === '한도승인' ? 'amber' : 'red'} /></span>
+}
 
 const download = (name: string, text: string, type = 'text/csv;charset=utf-8') => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click()
@@ -34,8 +46,8 @@ export function BomTreeTable({ projectNo, unitCode }: { projectNo: string; unitC
   return (
     <div className="tbl-wrap">
       <table className="tbl tree">
-        <thead><tr><th colSpan={4} className="c">레벨</th><th>품번(도번)</th><th>도면</th><th>품명</th><th>규격/형번</th><th>재질</th><th>표면처리</th><th className="r">수량</th><th>단위</th><th>조달</th><th>메이커</th><th className="c">REV</th><th>비고</th></tr>
-          <tr className="sub"><th className="c">1</th><th className="c">2</th><th className="c">3</th><th className="c">4</th><th colSpan={12} /></tr></thead>
+        <thead><tr><th colSpan={4} className="c">레벨</th><th>품번(도번)</th><th>도면</th><th>품명</th><th>규격/형번</th><th>재질</th><th>표면처리</th><th className="r">수량</th><th>단위</th><th>조달</th><th>메이커</th><th className="c">REV</th><th className="c">승인</th><th>비고</th></tr>
+          <tr className="sub"><th className="c">1</th><th className="c">2</th><th className="c">3</th><th className="c">4</th><th colSpan={13} /></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.key} className={`lv${r.lv} ${r.node?.eco ? 'eco' : ''}`}>
@@ -47,9 +59,9 @@ export function BomTreeTable({ projectNo, unitCode }: { projectNo: string; unitC
               <td>{r.node && (r.node.proc === '가공' || r.node.proc === '조립') ? <DrawIcons partNo={r.node.partNo} /> : null}</td>
               {r.node ? (<>
                 <td>{r.node.name}</td><td>{r.node.spec}</td><td>{r.node.material}</td><td>{r.node.surface}</td>
-                <td className="r">{r.node.qty}</td><td>{r.node.uom}</td><td><span className={`proc p-${r.node.proc}`}>{r.node.proc}</span></td><td>{r.node.maker}</td><td className="c">{r.node.rev}</td>
+                <td className="r">{r.node.qty}</td><td>{r.node.uom}</td><td><span className={`proc p-${r.node.proc}`}>{r.node.proc}</span></td><td>{r.node.maker}</td><td className="c">{r.node.rev}</td><td className="c">{r.node.proc !== '조립' && <ApprovalBadge partNo={r.node.partNo} />}</td>
                 <td>{r.node.eco && <Badge v={`설변 ${r.node.eco}`} t="amber" />} {r.node.note}</td>
-              </>) : <td colSpan={10} className="muted">{r.sub} {r.state && <Badge v={r.state} />}</td>}
+              </>) : <td colSpan={11} className="muted">{r.sub} {r.state && <Badge v={r.state} />}</td>}
             </tr>
           ))}
         </tbody>
@@ -76,7 +88,7 @@ const diffItems = (before: BomLine[], after: BomLine[]): EcoItem[] => {
 }
 
 export default function BomEditor() {
-  const { s, focus, go, saveUnitBom, saveRevision, submit, toast } = usePlm()
+  const { s, focus, go, saveUnitBom, saveRevision, submit, toast, upsertItems } = usePlm()
   const [sel, setSel] = useState<Sel>({ projectNo: '1248', unitCode: '05' })
   useEffect(() => { const f = focus.bom; if (f) { const [p, u] = f.split('-'); setSel({ projectNo: p, unitCode: u }) } }, [focus.bom])
   const unit = s.units.find((u) => u.projectNo === sel.projectNo && u.code === sel.unitCode)
@@ -101,7 +113,7 @@ export default function BomEditor() {
     const lines = currentLines(useDraft)
     const ordered: BomLine[] = []
     lines.filter((l) => l.level === 3).forEach((a) => { ordered.push(a); ordered.push(...lines.filter((c) => c.level === 4 && c.parent === a.partNo)) })
-    setRows([...ordered.map(lineToRow), ...Array.from({ length: 8 }, emptyRow)])
+    setRows([...ordered.map((l) => lineToRow(l, s.prices.find((p) => p.partNo === l.partNo))), ...Array.from({ length: 8 }, emptyRow)])
     setDirty(false)
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,18 +177,19 @@ export default function BomEditor() {
     if (errCount) return toast(`오류 ${errCount}행을 먼저 고쳐 주세요.`)
     const old = s.bom.filter((l) => l.projectNo === sel.projectNo && l.unitCode === unit.code)
     const lines = rowsToLines(rows, sel.projectNo, unit.code, s.bom, s.prices)
+    const im = itemMsg(upsertItems(rowsToItems(rows), `${sel.projectNo}-${unit.code} BOM 업로드 (${TODAY})`))
     if (revising) {
       const items = diffItems(old, lines)
-      if (!items.length) { toast('현재 배포본과 달라진 내용이 없습니다.'); return }
+      if (!items.length) { toast(im ? `BOM 구성 변경은 없습니다.${im}` : '현재 배포본과 달라진 내용이 없습니다.'); if (im) { setDirty(false); setEditing(false); setTab('tree') } return }
       const eco = saveRevision(sel.projectNo, unit.code, lines, items)
       setDirty(false); setEditing(false); setTab('tree')
-      toast(`개정 내용 ${items.length}건으로 ${eco} 초안을 만들었습니다. ECO 결재가 승인되면 V${unit.version + 1}로 반영됩니다.`)
+      toast(`개정 내용 ${items.length}건으로 ${eco} 초안을 만들었습니다. ECO 결재가 승인되면 V${unit.version + 1}로 반영됩니다.${im}`)
       go('eco', eco)
       return
     }
     saveUnitBom(sel.projectNo, unit.code, lines)
     setDirty(false); setEditing(false); setTab('tree')
-    toast(`${unit.name} BOM ${lines.length}행을 저장했습니다.`)
+    toast(`${unit.name} BOM ${lines.length}행을 저장했습니다.${im}`)
   }
 
   return (
@@ -238,6 +251,8 @@ export default function BomEditor() {
                               <td key={c.key} className={msg ? 'bad' : ''} title={msg}>
                                 {c.key === 'proc' ? (
                                   <select data-cell={`${i}-${ci}`} disabled={!editable} value={r.proc} onChange={(e) => setCell(i, 'proc', e.target.value)} onKeyDown={(e) => onKey(e, i, ci)}><option value="" />{PROCS.map((p) => <option key={p}>{p}</option>)}</select>
+                                ) : c.key === 'approval' || c.key === 'insp' ? (
+                                  <select data-cell={`${i}-${ci}`} disabled={!editable} value={r[c.key]} onChange={(e) => setCell(i, c.key, e.target.value)} onKeyDown={(e) => onKey(e, i, ci)}><option value="">{r.proc === '조립' || !r.partNo ? '' : '(기본값)'}</option>{(c.key === 'approval' ? ['승인', '한도승인', '미승인'] : ['전수', '샘플', '무검사']).map((p) => <option key={p}>{p}</option>)}</select>
                                 ) : (
                                   <input data-cell={`${i}-${ci}`} readOnly={!editable} value={r[c.key]} style={c.key === 'partNo' && r.level === '4' ? { paddingLeft: 16 } : undefined}
                                     onChange={(e) => setCell(i, c.key, e.target.value)} onPaste={(e) => editable && onPaste(e, i, ci)} onKeyDown={(e) => onKey(e, i, ci)} />
@@ -310,7 +325,7 @@ type UnitUpload = { rows: SheetRow[]; errors: number; file: string; saved: boole
 
 /** BOM 신규 등록 마법사: ① 프로젝트·Unit → ② 엑셀 BOM 일괄 업로드 → ③ 도면(DWG) 일괄 업로드·품번 매칭 */
 function NewBomModal({ onClose, onDone }: { onClose: () => void; onDone: (projectNo: string, unitCode: string, rows?: SheetRow[]) => void }) {
-  const { s, addProject, addUnit, saveUnitBom, toast } = usePlm()
+  const { s, addProject, addUnit, saveUnitBom, toast, upsertItems } = usePlm()
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [mode, setMode] = useState<'new' | 'exist'>('new')
   const nextNo = String(Math.max(...s.projects.map((p) => Number(p.no))) + 1)
@@ -343,9 +358,10 @@ function NewBomModal({ onClose, onDone }: { onClose: () => void; onDone: (projec
     s.bom.forEach((l) => { if ((l.proc === '가공' || l.proc === '조립') && !(l.projectNo === target && l.unitCode === code)) other.set(l.partNo, `${l.projectNo}-${l.unitCode} Unit`) })
     const errors = Object.keys(validate(rows, target, code, other)).length
     const saved = errors === 0 && rows.length > 0
-    if (saved) saveUnitBom(target, code, rowsToLines(rows, target, code, s.bom, s.prices))
+    let im = ''
+    if (saved) { saveUnitBom(target, code, rowsToLines(rows, target, code, s.bom, s.prices)); im = itemMsg(upsertItems(rowsToItems(rows), `${target}-${code} BOM 업로드 (${TODAY})`)) }
     setUploads((u) => ({ ...u, [code]: { rows, errors, file, saved } }))
-    toast(saved ? `${unitName}: ${rows.length}행을 등록했습니다.` : `${unitName}: 오류 ${errors}행이 있습니다. 그리드에서 고쳐 주세요.`)
+    toast(saved ? `${unitName}: ${rows.length}행을 등록했습니다.${im}` : `${unitName}: 오류 ${errors}행이 있습니다. 그리드에서 고쳐 주세요.`)
   }
   const onFile = async (code: string, unitName: string, f: File) => {
     try {

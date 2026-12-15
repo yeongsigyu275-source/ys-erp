@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
 import { ME, SUPPLIERS, TODAY, dateAdd, fmt, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
-import { LINES, LinePicker } from './BomEditor'
+import { ApprovalBadge, LINES, LinePicker } from './BomEditor'
 import { orderedQty, usePlm } from './store'
 import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
 
@@ -21,7 +21,7 @@ export function PurchaseBom() {
   const set = (id: string, p: Partial<BomLine>) => setPatch((x) => ({ ...x, [id]: { ...x[id], ...p } }))
   const fillFromMaster = () => {
     const p: Record<string, Partial<BomLine>> = { ...patch }; let n = 0
-    rows.forEach((l) => { if (!l.supplier || !l.price) { const m = s.prices.find((x) => x.partNo === l.partNo) ?? s.prices.find((x) => x.partNo.split('-').slice(1).join('-') === l.spec && l.spec); if (m) { p[l.id] = { ...p[l.id], supplier: m.supplier, price: m.price }; n++ } } })
+    rows.forEach((l) => { if (!l.supplier || !l.price) { const m = s.prices.find((x) => x.partNo === l.partNo) ?? s.prices.find((x) => x.partNo.split('-').slice(1).join('-') === l.spec && l.spec); if (m && m.supplier && m.price) { p[l.id] = { ...p[l.id], supplier: m.supplier, price: m.price }; n++ } } })
     setPatch(p); toast(n ? `단가 마스터에서 ${n}건을 채웠습니다.` : '단가 마스터에 일치하는 품목이 없습니다. 직접 입력하세요.')
   }
   const empty = rows.filter((l) => !l.supplier || !l.price).length
@@ -58,7 +58,7 @@ export function PurchaseBom() {
   )
 }
 
-interface Target { l: BomLine; need: number; ordered: number; stockUse: number; orderQty: number; amount: number; lead: number }
+interface Target { l: BomLine; need: number; ordered: number; stockUse: number; orderQty: number; amount: number; lead: number; appr: string; limitLeft?: number; cut: number }
 
 /** ★ 발주 생성: 범위(프로젝트/Unit) + 조건 → 업체별 발주서 일괄 생성 → 품의 상신 */
 export function PoCreate() {
@@ -84,6 +84,9 @@ export function PoCreate() {
   const targets = useMemo(() => {
     const alloc: Record<string, number> = {}
     const out: Target[] = []
+    // 한도승인: 전 프로젝트 누적 발주량(취소 제외)이 한도를 넘지 않게
+    const allOrdered: Record<string, number> = {}
+    s.orders.filter((o) => o.status !== '취소' && o.status !== '반려').forEach((o) => o.lines.forEach((l) => { allOrdered[l.partNo] = (allOrdered[l.partNo] ?? 0) + l.qty }))
     okUnits.forEach((u) => {
       const lines = s.bom.filter((l) => l.projectNo === pj && l.unitCode === u.code)
       lines.filter((l) => l.proc !== '조립').forEach((l) => {
@@ -93,8 +96,18 @@ export function PoCreate() {
         const avail = Math.max(0, (s.stock[l.partNo] ?? 0) - (alloc[l.partNo] ?? 0))
         const stockUse = useStock && l.proc !== '가공' ? Math.min(avail, left) : 0
         alloc[l.partNo] = (alloc[l.partNo] ?? 0) + stockUse
-        const orderQty = left - stockUse
-        out.push({ l, need, ordered, stockUse, orderQty, amount: orderQty * l.price, lead: s.prices.find((p) => p.partNo === l.partNo)?.leadDays ?? 0 })
+        const item = s.prices.find((p) => p.partNo === l.partNo)
+        const appr = item?.approval ?? '승인'
+        let orderQty = left - stockUse
+        let limitLeft: number | undefined
+        let cut = 0
+        if (appr === '한도승인') {
+          limitLeft = Math.max(0, item!.limitQty - (allOrdered[l.partNo] ?? 0))
+          const q = Math.min(orderQty, limitLeft)
+          cut = orderQty - q; orderQty = q
+          allOrdered[l.partNo] = (allOrdered[l.partNo] ?? 0) + q
+        }
+        out.push({ l, need, ordered, stockUse, orderQty, amount: orderQty * l.price, lead: item?.leadDays ?? 0, appr, limitLeft, cut })
       })
     })
     return out
@@ -102,9 +115,11 @@ export function PoCreate() {
 
   const shown = targets.filter((t) => procs.includes(t.l.proc) && (!sup || (sup === '__none' ? !t.l.supplier : t.l.supplier === sup)) && (!onlyRemain || t.orderQty > 0) && (!q || (t.l.partNo + t.l.name + t.l.spec).toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => sort === 'supplier' ? (a.l.supplier || '힣').localeCompare(b.l.supplier || '힣') || a.l.partNo.localeCompare(b.l.partNo) : sort === 'partNo' ? a.l.partNo.localeCompare(b.l.partNo) : sort === 'amount' ? b.amount - a.amount : b.lead - a.lead)
-  const ready = (t: Target) => t.orderQty > 0 && !!t.l.supplier && t.l.price > 0
+  const ready = (t: Target) => t.orderQty > 0 && t.appr !== '미승인' && !!t.l.supplier && t.l.price > 0
   const picked = shown.filter((t) => ready(t) && !excluded.has(t.l.id))
-  const noSup = shown.filter((t) => t.orderQty > 0 && (!t.l.supplier || !t.l.price))
+  const noSup = shown.filter((t) => t.orderQty > 0 && t.appr !== '미승인' && (!t.l.supplier || !t.l.price))
+  const unappr = shown.filter((t) => t.appr === '미승인' && t.orderQty > 0)
+  const capped = shown.filter((t) => t.cut > 0)
   const groups = useMemo(() => {
     const m = new Map<string, Target[]>()
     picked.forEach((t) => m.set(t.l.supplier, [...(m.get(t.l.supplier) ?? []), t]))
@@ -151,14 +166,15 @@ export function PoCreate() {
           <div className="card-head"><b>발주 대상 {shown.length}건</b><span className="muted">선택 {picked.length}건 · {fmt(picked.reduce((a, t) => a + t.amount, 0))}원</span></div>
           <div className="tbl-wrap">
             <table className="tbl">
-              <thead><tr><th className="c"><input type="checkbox" checked={picked.length > 0 && picked.length === shown.filter(ready).length} onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(shown.map((t) => t.l.id)))} /></th><th>공급업체</th><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th className="r">소요</th><th className="r">기발주</th><th className="r">재고사용</th><th className="r">발주수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
+              <thead><tr><th className="c"><input type="checkbox" checked={picked.length > 0 && picked.length === shown.filter(ready).length} onChange={(e) => setExcluded(e.target.checked ? new Set() : new Set(shown.map((t) => t.l.id)))} /></th><th>공급업체</th><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th className="c">승인</th><th className="r">소요</th><th className="r">기발주</th><th className="r">재고사용</th><th className="r">발주수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
               <tbody>
-                {!shown.length && <tr><td colSpan={14} className="empty">조건에 맞는 미발주 품목이 없습니다.</td></tr>}
+                {!shown.length && <tr><td colSpan={15} className="empty">조건에 맞는 미발주 품목이 없습니다.</td></tr>}
                 {shown.map((t) => (
                   <tr key={t.l.id} className={`${!ready(t) && t.orderQty > 0 ? 'blocked' : ''} ${t.orderQty === 0 ? 'done' : ''} ${t.l.eco ? 'eco' : ''}`}>
                     <td className="c"><input type="checkbox" disabled={!ready(t)} checked={ready(t) && !excluded.has(t.l.id)} onChange={() => toggle(t.l.id)} /></td>
                     <td>{t.l.supplier || <Badge v="업체 미정" />}</td><td>{t.l.unitCode}</td><td>{t.l.partNo}{t.l.eco && <> <Badge v="설변" t="amber" /></>}</td><td>{t.l.proc === '가공' && <DrawIcons partNo={t.l.partNo} />}</td>
                     <td>{t.l.name}</td><td>{t.l.spec || t.l.material}</td><td className="c"><span className={`proc p-${t.l.proc}`}>{t.l.proc}</span></td>
+                    <td className="c nowrap"><ApprovalBadge partNo={t.l.partNo} />{t.limitLeft !== undefined && <div className="muted small">잔여 {t.limitLeft}{t.cut > 0 ? ` · ${t.cut} 보류` : ''}</div>}</td>
                     <td className="r">{t.need}</td><td className="r">{t.ordered || ''}</td><td className="r">{t.stockUse || ''}</td><td className="r"><b>{t.orderQty}</b></td><td className="r">{t.l.price ? fmt(t.l.price) : '-'}</td><td className="r">{t.amount ? fmt(t.amount) : '-'}</td>
                   </tr>
                 ))}
@@ -183,7 +199,20 @@ export function PoCreate() {
                 <a className="link" onClick={() => go('mbom')}>구매 BOM에서 채우기 →</a>
               </div>
             )}
-            {!groups.length && !noSup.length && <div className="muted small">선택된 품목이 없습니다.</div>}
+            {unappr.length > 0 && (
+              <div className="sup-card bad">
+                <div className="li-top"><b>승인 대기</b><Badge v={`${unappr.length}품목`} t="red" /></div>
+                <div className="muted small">미승인 품목은 발주할 수 없습니다: {unappr.slice(0, 3).map((t) => t.l.partNo).join(', ')}{unappr.length > 3 ? ` 외 ${unappr.length - 3}` : ''}</div>
+                <a className="link" onClick={() => go('price')}>품목 마스터에서 승인하기 →</a>
+              </div>
+            )}
+            {capped.length > 0 && (
+              <div className="sup-card warn">
+                <div className="li-top"><b>한도승인 초과분 보류</b><Badge v={`${capped.length}품목`} t="amber" /></div>
+                <div className="muted small">한도 수량까지만 발주서에 넣고 {capped.reduce((a, t) => a + t.cut, 0)}개는 보류합니다. 승인으로 바뀌면 나머지를 발주할 수 있습니다.</div>
+              </div>
+            )}
+            {!groups.length && !noSup.length && !unappr.length && <div className="muted small">선택된 품목이 없습니다.</div>}
             <div className="sum-line"><span>합계 (부가세 별도)</span><b>{fmt(groups.reduce((a, g) => a + g.amount, 0))}원</b></div>
             <button className="btn primary block" disabled={!groups.length} onClick={generate}><Icon name="plus" />업체별 발주서 {groups.length}건 일괄 생성</button>
           </div>

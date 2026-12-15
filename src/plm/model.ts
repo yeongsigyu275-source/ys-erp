@@ -50,7 +50,15 @@ export interface EcnRecipient { target: string; kind: '부서' | '협력사'; st
 export interface Ecn { no: string; ecoNo: string; date: string; title: string; recipients: EcnRecipient[] }
 export interface Supplier { name: string; kind: string; manager: string; tel: string; email: string; terms: string }
 export type InspType = '전수' | '샘플' | '무검사'
-export interface PriceInfo { partNo: string; supplier: string; price: number; leadDays: number; insp: InspType; sampleRate: number; sampleMin: number; qc: string }
+/** 품목 승인 상태: 승인 = 제한 없이 발주, 한도승인 = 한도 수량까지만, 미승인 = 발주 불가 */
+export type PartApproval = '승인' | '한도승인' | '미승인'
+export const PART_APPROVALS: PartApproval[] = ['승인', '한도승인', '미승인']
+/** 품목 (= 품목·단가 마스터 한 줄). 따로 등록하지 않아도 엑셀 BOM 업로드로 자동 생성됨 */
+export interface PriceInfo { partNo: string; name?: string; proc?: Proc; supplier: string; price: number; leadDays: number; insp: InspType; sampleRate: number; sampleMin: number; qc: string; approval: PartApproval; limitQty: number; source: string }
+/** 프로젝트 코드로 시작하는 품번(1248-0102020) = 그 프로젝트 전용 가공품, 메이커 품번 = 여러 프로젝트 공용 구매품 */
+export const partScope = (partNo: string) => (/^\d{4}-\d{7}$/.test(partNo) ? '전용' : '공용')
+/** 새 품목 승인 기본값: 전용 가공품은 도면 확정 전이라 미승인, 공용 구매품은 승인 */
+export const defaultApproval = (l: { partNo: string; proc: string }): PartApproval => (partScope(l.partNo) === '전용' && l.proc !== '구매' ? '미승인' : '승인')
 /** 품질담당자 (수입검사) */
 export const QC_STAFF = ['임지아', '강하은', '박도윤']
 export const QC_LEAD = '박도윤'
@@ -223,11 +231,19 @@ BOM.filter((l) => l.proc === '구매' || l.proc === '소재').forEach((l) => { i
 export const PRICES: PriceInfo[] = []
 {
   const seen = new Set<string>()
-  BOM.filter((l) => l.proc !== '조립' && l.supplier).forEach((l) => {
+  BOM.filter((l) => l.proc !== '조립').forEach((l) => {
     if (seen.has(l.partNo)) return
     seen.add(l.partNo)
-    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), ...defaultInsp(l) })
+    PRICES.push({ partNo: l.partNo, name: l.name, proc: l.proc, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), ...defaultInsp(l), approval: '승인', limitQty: 0, source: '기존 품목' })
   })
+}
+// 데모: 1248 노칭 설비 일부 품목은 아직 승인 전 / 한도승인
+{
+  const set = (pn: string | undefined, approval: PartApproval, limitQty = 0, note = '') => { const p = PRICES.find((x) => x.partNo === pn); if (p) Object.assign(p, { approval, limitQty, source: note || p.source }) }
+  const mach = BOM.filter((l) => l.projectNo === '1248' && l.unitCode === '02' && l.proc === '가공')
+  set(mach[0]?.partNo, '미승인', 0, '1248-02 BOM 업로드')
+  set(mach[1]?.partNo, '한도승인', 2, '1248-02 BOM 업로드')
+  set(BOM.find((l) => l.projectNo === '1248' && l.unitCode === '02' && l.proc === '구매')?.partNo, '한도승인', 4)
 }
 
 // ---------- 기존 발주서 · 결재 ----------

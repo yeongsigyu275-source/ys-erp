@@ -56,6 +56,8 @@ interface Api {
   /** 프로젝트 속성 변경 (진행 단계 등) — 영업·생산·출하 화면에서 사용 */
   setProject: (no: string, patch: Partial<M.Project>) => void
   setPrices: (partNos: string[], patch: Partial<M.PriceInfo>) => void
+  /** BOM 엑셀 업로드 = 품목 등록: 처음 보는 품번은 품목 자동 생성, 있는 품번은 엑셀에 적힌 승인·검사 값만 갱신 */
+  upsertItems: (items: ItemInput[], source: string) => { created: string[]; updated: string[] }
   /** 재고 증감 (입고 +, 불출 −) */
   adjustStock: (delta: Record<string, number>) => void
 }
@@ -133,6 +135,8 @@ const release = (s: PlmState, key: string, eco?: string) => {
   s.units = s.units.map((x) => (x === u ? { ...x, state: '배포', version, releasedAt: M.TODAY } : x))
 }
 
+export type ItemInput = { partNo: string; name: string; proc: M.Proc; approval?: M.PartApproval; limit: number; insp?: M.InspType }
+
 export function PlmProvider({ children, open }: { children: ReactNode; open: (screenId: string) => void }) {
   const [s, setS] = useState<PlmState>(initial)
   const [focus, setFocus] = useState<Record<string, string | undefined>>({})
@@ -162,7 +166,12 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
     saveUnitBom: (projectNo, unitCode, lines) => mutate((d) => {
       d.bom = [...d.bom.filter((l) => !(l.projectNo === projectNo && l.unitCode === unitCode)), ...lines]
     }),
-    patchLines: (patch) => mutate((d) => { d.bom = d.bom.map((l) => (patch[l.id] ? { ...l, ...patch[l.id] } : l)) }),
+    patchLines: (patch) => mutate((d) => {
+      d.bom = d.bom.map((l) => (patch[l.id] ? { ...l, ...patch[l.id] } : l))
+      // 구매 BOM에서 채운 업체·단가는 품목(단가 마스터)에도 저장
+      const byPart = new Map(d.bom.filter((l) => patch[l.id] && (patch[l.id].supplier || patch[l.id].price)).map((l) => [l.partNo, l]))
+      d.prices = d.prices.map((p) => { const l = byPart.get(p.partNo); return l ? { ...p, supplier: l.supplier || p.supplier, price: l.price || p.price, leadDays: p.leadDays || (l.proc === '가공' ? 14 : 7) } : p })
+    }),
     addDrawings: (files) => mutate((d) => {
       const keys = new Set(files.map((f) => f.fileName.toLowerCase()))
       d.drawings = [...d.drawings.filter((f) => !keys.has(f.fileName.toLowerCase())), ...files]
@@ -232,6 +241,28 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
         d.ecos = [{ no, date: M.TODAY, ecrNos: [], title: `${u?.name ?? unitCode} BOM 개정 (V${(u?.version ?? 0) + 1})`, projectNo, unitCode, author: M.ME, reason: '설계 오류', applyPoint: '즉시', items, status: '작성중', fromDraft: true }, ...d.ecos]
       })
       return no
+    },
+    upsertItems: (items, source) => {
+      const created: string[] = []; const updated: string[] = []
+      mutate((d) => {
+        const list = [...d.prices]
+        items.filter((x) => x.partNo && x.proc !== '조립').forEach((x) => {
+          const i = list.findIndex((p) => p.partNo === x.partNo)
+          const patch: Partial<M.PriceInfo> = {}
+          if (x.approval) { patch.approval = x.approval; patch.limitQty = x.approval === '한도승인' ? x.limit : 0 }
+          if (x.insp) { const dflt = M.defaultInsp(x); patch.insp = x.insp; patch.sampleRate = x.insp === '샘플' ? (dflt.sampleRate || 10) : 0; patch.sampleMin = x.insp === '샘플' ? (dflt.sampleMin || 2) : 0; patch.qc = x.insp === '무검사' ? '-' : dflt.qc === '-' ? '강하은' : dflt.qc }
+          if (i >= 0) {
+            const o = list[i]
+            if (Object.entries(patch).some(([k, v]) => o[k as keyof M.PriceInfo] !== v)) { list[i] = { ...o, ...patch }; updated.push(x.partNo) }
+          } else {
+            const approval = x.approval || M.defaultApproval(x)
+            list.push({ partNo: x.partNo, name: x.name, proc: x.proc, supplier: '', price: 0, leadDays: 0, ...M.defaultInsp(x), approval, limitQty: approval === '한도승인' ? x.limit : 0, source, ...patch })
+            created.push(x.partNo)
+          }
+        })
+        d.prices = list
+      })
+      return { created, updated }
     },
     setPrices: (partNos, patch) => mutate((d) => { const set = new Set(partNos); d.prices = d.prices.map((p) => (set.has(p.partNo) ? { ...p, ...patch } : p)) }),
     setProject: (no, patch) => mutate((d) => { d.projects = d.projects.map((p) => (p.no === no ? { ...p, ...patch } : p)) }),
