@@ -86,12 +86,13 @@ export function WorkLogScreen() {
   const [pj, setPj] = useState('')
   const [filter, setFilter] = useState('')
   const [worker, setWorker] = useState('')
+  const [step, setStep] = useState('')
   const [reg, setReg] = useState<string | null>(null)
   useEffect(() => { if (focus.worklog) { setPj(''); setFilter(focus.worklog); setReg(focus.worklog) } }, [focus.worklog])
   const woOf = (no: string) => o.wos.find((w) => w.no === no)
   const wos = o.wos.filter((w) => !pj || w.projectNo === pj)
-  const logs = o.logs.filter((l) => (!pj || woOf(l.woNo)?.projectNo === pj) && (!filter || l.woNo === filter) && (!worker || l.worker === worker))
-  const hoursOf = (woNos: string[]) => o.logs.filter((l) => woNos.includes(l.woNo) && (!worker || l.worker === worker)).reduce((a, l) => a + l.hours, 0)
+  const logs = o.logs.filter((l) => (!pj || woOf(l.woNo)?.projectNo === pj) && (!filter || l.woNo === filter) && (!worker || l.worker === worker) && (!step || l.step === step))
+  const hoursOf = (woNos: string[]) => o.logs.filter((l) => woNos.includes(l.woNo) && (!worker || l.worker === worker) && (!step || l.step === step)).reduce((a, l) => a + l.hours, 0)
   const woProg = (w: { steps: Record<string, number> }) => Math.round(WO_STEPS.reduce((a, st) => a + (w.steps[st] ?? 0), 0) / WO_STEPS.length)
   const pjRows = s.projects.map((p) => { const ws = o.wos.filter((w) => w.projectNo === p.no); return { p, ws, hours: hoursOf(ws.map((w) => w.no)), prog: ws.length ? Math.round(ws.reduce((a, w) => a + woProg(w), 0) / ws.length) : 0 } }).filter((r) => r.ws.length)
   const open = o.wos.filter((w) => w.status !== '완료')
@@ -104,6 +105,7 @@ export function WorkLogScreen() {
         <Field label="프로젝트"><ProjectSelect all value={pj} onChange={(v) => { setPj(v); if (filter && woOf(filter)?.projectNo !== v && v) setFilter('') }} /></Field>
         <Field label="작업지시"><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체</option>{wos.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName}</option>)}</select></Field>
         <Field label="작업자"><select value={worker} onChange={(e) => setWorker(e.target.value)}><option value="">전체</option>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
+        <Field label="공정"><select value={step} onChange={(e) => setStep(e.target.value)}><option value="">전체</option>{WO_STEPS.map((x) => <option key={x}>{x}</option>)}</select></Field>
       </div><div className="stat-row compact"><Kpi label="건수" value={logs.length} /><Kpi label="투입 시간" value={`${logs.reduce((a, l) => a + l.hours, 0)}h`} /><Kpi label="노무비" value={`${won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}원`} /></div></div>
       <div className="po-layout">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minHeight: 0 }}>
