@@ -5,6 +5,7 @@ import ScreenView from './ScreenView'
 import { PlmProvider, usePlm } from './plm/store'
 import DrawingViewerModal from './plm/DrawingViewer'
 import { OpsProvider } from './ops/store'
+import { AttachProvider } from './attach/store'
 import './ops/ops.css'
 import './theme-a.css'
 
@@ -49,6 +50,7 @@ export default function App() {
   return (
     <PlmProvider open={open}>
       <OpsProvider>
+      <AttachProvider>
       <div className="app">
         <header className="topbar">
           <button className="icon-btn light" onClick={() => setCollapsed((v) => !v)} title="메뉴 접기/펼치기"><Icon name="menu" /></button>
@@ -107,7 +109,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v0.5 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v0.6 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
@@ -132,6 +134,7 @@ export default function App() {
         </div>
         <DrawingViewerModal />
       </div>
+      </AttachProvider>
       </OpsProvider>
     </PlmProvider>
   )

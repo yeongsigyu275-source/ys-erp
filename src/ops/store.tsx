@@ -57,7 +57,7 @@ interface OpsApi {
   accept: (no: string, by: string) => void
   addAs: (t: Omit<O.AsTicket, 'no' | 'status' | 'cost'>) => string
   updateAs: (no: string, patch: Partial<O.AsTicket>) => void
-  addExpense: (e: Omit<O.Expense, 'id'>) => void
+  addExpense: (e: Omit<O.Expense, 'id'>) => number
   setSchedule: (projectNo: string, ms: O.Milestone[]) => void
   setBudget: (b: O.Budget) => void
   addMove: (m: O.Move) => void
@@ -267,7 +267,7 @@ export function OpsProvider({ children }: { children: ReactNode }) {
         d.invoices = [{ no: `INV-${no}`, projectNo: t.projectNo, customer: t.customer, milestone: 'A/S 유상', rate: 0, amount: patch.cost ?? t.cost, plannedDate: M.TODAY, status: '청구예정' }, ...d.invoices]
       }
     }),
-    addExpense: (e) => mutate((d) => { d.expenses = [{ ...e, id: next(d, 'exp') }, ...d.expenses] }),
+    addExpense: (e) => { let id = 0; mutate((d) => { id = next(d, 'exp'); d.expenses = [{ ...e, id }, ...d.expenses] }); return id },
     setSchedule: (projectNo, ms) => mutate((d) => { d.schedules = { ...d.schedules, [projectNo]: ms } }),
     addMove: (m) => mutate((d) => { d.moves = [m, ...d.moves] }),
     setBudget: (b) => mutate((d) => { d.budgets = d.budgets.map((x) => (x.projectNo === b.projectNo ? b : x)) }),

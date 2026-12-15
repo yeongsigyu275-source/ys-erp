@@ -5,6 +5,8 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { ENGINEERS, INSTALL_STEPS, type AsTicket } from './model'
 import { useOps } from './store'
+import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
+import { useAttach } from '../attach/store'
 import { Empty, GridBar, Kpi, ProjectSelect, Progress, num, useChecks } from './ui'
 
 /** 출하 관리: FAT 합격 호기만 출하 지시 → 출하 완료 시 설치 건 자동 생성 */
@@ -89,7 +91,7 @@ export function InstallScreen() {
             const n = INSTALL_STEPS.filter((st) => x.steps[st]).length
             return (
               <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => setCur(x.no)}>
-                <div className="li-top"><b>{x.no}</b><Badge v={x.status} /></div>
+                <div className="li-top"><b>{x.no}<AttachCount entity="install" refId={x.no} /></b><Badge v={x.status} /></div>
                 <div className="li-title">{s.projects.find((y) => y.no === x.projectNo)?.name} {x.machine}호기</div>
                 <div className="muted small">{x.site} · {x.engineer}</div>
                 <Progress v={Math.round(n / INSTALL_STEPS.length * 100)} w={200} />
@@ -114,6 +116,7 @@ export function InstallScreen() {
                 {!all && <span className="hint self-end">설치 단계 {INSTALL_STEPS.length - doneN}개가 남았습니다.</span>}
               </div>)}
             {ins.status === '인수완료' && <div className="banner info mt">인수 완료. 무상 보증 기간: {ins.end} ~ {dateAdd(ins.end!, 365)} <span className="link" onClick={() => go('billing', p.no)}>잔금 청구 보기</span> · <span className="link" onClick={() => go('as')}>A/S 접수</span></div>}
+            <AttachPanel entity="install" refId={ins.no} title="시운전 보고서·현장 사진·고객 인수확인서" hint="현장 사진과 시운전 보고서를 첨부하세요. 고객 인수 시 서명한 인수확인서(PDF)를 남겨 두면 잔금 청구 근거가 됩니다." />
           </div></div>
         ) : <div className="content-card"><Empty>설치 건을 선택하세요.</Empty></div>}
       </div>
@@ -125,6 +128,7 @@ export function InstallScreen() {
 export function AsScreen() {
   const { s, toast, go } = usePlm()
   const { o, addAs, updateAs } = useOps()
+  const { rebind, discard } = useAttach()
   const [st, setSt] = useState<AsTicket['status'] | ''>('')
   const [show, setShow] = useState(false)
   const [act, setAct] = useState<AsTicket | null>(null)
@@ -144,25 +148,26 @@ export function AsScreen() {
       <GridBar name="AS목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr>{chk.head}<th>A/S 번호</th><th>접수일</th><th>고객사</th><th>설비</th><th>증상·요청</th><th className="c">구분</th><th>엔지니어</th><th>방문일</th><th>조치 내용</th><th className="r">청구액</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>A/S 번호</th><th>접수일</th><th>고객사</th><th>설비</th><th>증상·요청</th><th className="c">구분</th><th>엔지니어</th><th>방문일</th><th>조치 내용</th><th className="r">청구액</th><th className="c">첨부</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((t) => (
-            <tr key={t.no} className={chk.has(t.no) ? 'checked' : ''}>{chk.cell(t.no)}<td><b>{t.no}</b></td><td>{t.date}</td><td>{t.customer}</td><td>{t.projectNo} {t.machine}호기</td><td className="wrap">{t.symptom}</td><td className="c"><Badge v={t.paid ? '유상' : '무상'} t={t.paid ? 'amber' : 'gray'} /></td><td>{t.engineer ?? ''}</td><td>{t.visitDate ?? ''}</td><td className="wrap">{t.action ?? ''}</td><td className="r">{t.cost ? fmt(t.cost) : ''}</td><td className="c"><Badge v={t.status} /></td>
+            <tr key={t.no} className={chk.has(t.no) ? 'checked' : ''}>{chk.cell(t.no)}<td><b>{t.no}</b></td><td>{t.date}</td><td>{t.customer}</td><td>{t.projectNo} {t.machine}호기</td><td className="wrap">{t.symptom}</td><td className="c"><Badge v={t.paid ? '유상' : '무상'} t={t.paid ? 'amber' : 'gray'} /></td><td>{t.engineer ?? ''}</td><td>{t.visitDate ?? ''}</td><td className="wrap">{t.action ?? ''}</td><td className="r">{t.cost ? fmt(t.cost) : ''}</td><AttachCell entity="as" refId={t.no} /><td className="c"><Badge v={t.status} /></td>
               <td>{t.status !== '완료' ? <button className="btn sm" onClick={() => setAct({ ...t, engineer: t.engineer ?? ENGINEERS[0], visitDate: t.visitDate ?? dateAdd(TODAY, 2), action: t.action ?? '' })}>{nextLabel[t.status]}</button> : t.paid && t.cost ? <button className="btn sm" onClick={() => go('billing', t.projectNo)}>청구</button> : null}</td></tr>))}</tbody>
-          <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={7} /><td className="r">{fmt(rows.reduce((a, t) => a + t.cost, 0))}</td><td colSpan={2} className="r">{rows.length}건</td></tr></tfoot>
+          <tfoot><tr><td /><td colSpan={2} className="c">합계</td><td colSpan={7} /><td className="r">{fmt(rows.reduce((a, t) => a + t.cost, 0))}</td><td colSpan={3} className="r">{rows.length}건</td></tr></tfoot>
         </table>
       </div></div>
       {show && (
-        <Modal title="A/S 접수" onClose={() => setShow(false)} foot={<><button className="btn" onClick={() => setShow(false)}>취소</button><button className="btn primary" disabled={!nf.symptom || !nf.projectNo} onClick={() => { const p = s.projects.find((x) => x.no === nf.projectNo)!; const no = addAs({ date: TODAY, projectNo: nf.projectNo, customer: p.customer, machine: nf.machine, symptom: nf.symptom, paid: !warranty(nf.projectNo, nf.machine) }); setShow(false); setNf({ ...nf, symptom: '' }); toast(`${no} A/S를 접수했습니다.`) }}>접수</button></>}>
+        <Modal title="A/S 접수" onClose={() => { discard('as', 'new'); setShow(false) }} foot={<><button className="btn" onClick={() => { discard('as', 'new'); setShow(false) }}>취소</button><button className="btn primary" disabled={!nf.symptom || !nf.projectNo} onClick={() => { const p = s.projects.find((x) => x.no === nf.projectNo)!; const no = addAs({ date: TODAY, projectNo: nf.projectNo, customer: p.customer, machine: nf.machine, symptom: nf.symptom, paid: !warranty(nf.projectNo, nf.machine) }); rebind('as', 'new', no); setShow(false); setNf({ ...nf, symptom: '' }); toast(`${no} A/S를 접수했습니다.`) }}>접수</button></>}>
           <div className="form-grid">
             <Field label="납품 설비" wide><select value={nf.projectNo} onChange={(e) => setNf({ ...nf, projectNo: e.target.value, machine: 1 })}>{done.map((p) => <option key={p.no} value={p.no}>{p.no} {p.name} ({p.customer})</option>)}</select></Field>
             <Field label="호기"><select value={nf.machine} onChange={(e) => setNf({ ...nf, machine: Number(e.target.value) })}>{o.installs.filter((i) => i.projectNo === nf.projectNo).map((i) => <option key={i.machine} value={i.machine}>{i.machine}호기</option>)}</select></Field>
             <Field label="보증"><input readOnly value={warranty(nf.projectNo, nf.machine) ? '보증 기간 내 (무상)' : '보증 만료 (유상)'} /></Field>
             <Field label="증상·요청 내용" wide><input value={nf.symptom} onChange={(e) => setNf({ ...nf, symptom: e.target.value })} placeholder="예: 비전 카메라 인식 불량" /></Field>
           </div>
+          <AttachPanel entity="as" refId="new" title="고장 부위 사진" hint="고객이 보내 온 고장 사진·영상을 끌어다 놓으면 접수와 함께 저장됩니다." />
         </Modal>
       )}
       {act && (
-        <Modal title={`${act.no} · ${nextLabel[act.status]}`} onClose={() => setAct(null)} foot={<><button className="btn" onClick={() => setAct(null)}>취소</button><button className="btn primary" disabled={act.status === '처리중' && !act.action} onClick={() => {
+        <Modal wide title={`${act.no} · ${nextLabel[act.status]}`} onClose={() => setAct(null)} foot={<><button className="btn" onClick={() => setAct(null)}>취소</button><button className="btn primary" disabled={act.status === '처리중' && !act.action} onClick={() => {
           const next = act.status === '접수' ? '배정' : act.status === '배정' ? '처리중' : '완료'
           updateAs(act.no, { engineer: act.engineer, visitDate: act.visitDate, action: act.action, cost: act.cost, paid: act.paid, status: next })
           setAct(null); toast(next === '완료' && act.paid && act.cost ? `${act.no} 완료. 유상 청구 ${fmt(act.cost)}원이 매출·수금에 등록되었습니다.` : `${act.no} → ${next}`)
@@ -174,6 +179,7 @@ export function AsScreen() {
             <Field label="구분"><select value={act.paid ? '유상' : '무상'} onChange={(e) => setAct({ ...act, paid: e.target.value === '유상' })}><option>무상</option><option>유상</option></select></Field>
             {act.status === '처리중' && <><Field label="조치 내용" wide><input value={act.action} onChange={(e) => setAct({ ...act, action: e.target.value })} /></Field>{act.paid && <Field label="청구 금액"><input value={fmt(act.cost)} onChange={(e) => setAct({ ...act, cost: num(e.target.value) })} /></Field>}</>}
           </div>
+          <AttachPanel entity="as" refId={act.no} title="서비스 리포트·고장 부위 사진" />
         </Modal>
       )}
     </div>

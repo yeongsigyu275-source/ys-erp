@@ -5,6 +5,8 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import { LABOR_RATE, won, type Budget, type Expense } from './model'
 import { projectCost, useOps } from './store'
+import { AttachCell, AttachPanel } from '../attach/ui'
+import { useAttach } from '../attach/store'
 import { GridBar, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 const Bar = ({ v, max, color }: { v: number; max: number; color: string }) => <div className="cbar"><i style={{ width: `${Math.min(100, v / Math.max(1, max) * 100)}%`, background: color }} /></div>
@@ -82,6 +84,7 @@ export function CostScreen() {
 export function ExpenseScreen() {
   const { focus, toast } = usePlm()
   const { o, addExpense } = useOps()
+  const { rebind, discard } = useAttach()
   const [pj, setPj] = useState('')
   const [cat, setCat] = useState('')
   const [f, setF] = useState<Omit<Expense, 'id'> | null>(null)
@@ -100,12 +103,12 @@ export function ExpenseScreen() {
       </div><div className="stat-row compact"><Kpi label="건수" value={rows.length} /><Kpi label="합계" value={`${fmt(rows.reduce((a, e) => a + e.amount, 0))}원`} /></div></div>
       <GridBar name="경비내역" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
-        <table className="tbl"><thead><tr>{chk.head}<th>일자</th><th>프로젝트</th><th className="c">구분</th><th>내용</th><th className="r">금액</th></tr></thead>
-          <tbody>{rows.map((e) => <tr key={e.id} className={chk.has(String(e.id)) ? 'checked' : ''}>{chk.cell(String(e.id))}<td>{e.date}</td><td>{e.projectNo}</td><td className="c"><Badge v={e.category} t="gray" /></td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody>
-          <tfoot><tr><td /><td colSpan={4} className="c">합계</td><td className="r">{fmt(rows.reduce((a, e) => a + e.amount, 0))}</td></tr></tfoot></table>
+        <table className="tbl"><thead><tr>{chk.head}<th>일자</th><th>프로젝트</th><th className="c">구분</th><th>내용</th><th className="r">금액</th><th className="c">증빙</th></tr></thead>
+          <tbody>{rows.map((e) => <tr key={e.id} className={chk.has(String(e.id)) ? 'checked' : ''}>{chk.cell(String(e.id))}<td>{e.date}</td><td>{e.projectNo}</td><td className="c"><Badge v={e.category} t="gray" /></td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td><AttachCell entity="expense" refId={String(e.id)} label={e.desc} /></tr>)}</tbody>
+          <tfoot><tr><td /><td colSpan={4} className="c">합계</td><td className="r">{fmt(rows.reduce((a, e) => a + e.amount, 0))}</td><td /></tr></tfoot></table>
       </div></div>
       {f && (
-        <Modal title="경비 등록" onClose={() => setF(null)} foot={<><button className="btn" onClick={() => setF(null)}>취소</button><button className="btn primary" disabled={!f.desc || !f.amount} onClick={() => { addExpense(f); setF(null); setPj(f.projectNo); toast(`${f.projectNo} ${f.category} ${fmt(f.amount)}원을 등록했습니다.`) }}><Icon name="save" />등록</button></>}>
+        <Modal title="경비 등록" onClose={() => { discard('expense', 'new'); setF(null) }} foot={<><button className="btn" onClick={() => { discard('expense', 'new'); setF(null) }}>취소</button><button className="btn primary" disabled={!f.desc || !f.amount} onClick={() => { const id = addExpense(f); rebind('expense', 'new', String(id)); setF(null); setPj(f.projectNo); toast(`${f.projectNo} ${f.category} ${fmt(f.amount)}원을 등록했습니다.`) }}><Icon name="save" />등록</button></>}>
           <div className="form-grid">
             <Field label="프로젝트" wide><ProjectSelect value={f.projectNo} onChange={(v) => setF({ ...f, projectNo: v })} /></Field>
             <Field label="일자"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
@@ -114,6 +117,7 @@ export function ExpenseScreen() {
             <Field label="내용" wide><input value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} placeholder="예: 설치 출장 2명 3일" /></Field>
           </div>
           <div className="hint mt">내용과 금액을 입력하면 [등록]이 활성화됩니다.</div>
+          <AttachPanel entity="expense" refId="new" title="증빙 (영수증·세금계산서·견적서)" hint="영수증 사진이나 세금계산서 PDF를 끌어다 놓으면 경비와 함께 저장됩니다." />
         </Modal>
       )}
     </div>

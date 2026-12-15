@@ -44,7 +44,7 @@ interface Api {
   submit: (input: SubmitInput) => string
   decide: (approvalNo: string, ok: boolean, comment?: string) => void
   setPoStatus: (nos: string[], status: M.PoStatus) => void
-  addEcr: (e: Omit<Ecr, 'no' | 'date' | 'status'>) => void
+  addEcr: (e: Omit<Ecr, 'no' | 'date' | 'status'>) => string
   setEcr: (no: string, patch: Partial<Ecr>) => void
   addEco: (e: Omit<Eco, 'no' | 'date' | 'status'>) => string
   setEco: (no: string, patch: Partial<Eco>) => void
@@ -199,7 +199,7 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
       if (!ap.steps.some((x) => x.state === '대기')) { ap.status = '승인'; onApproved(d, ap) }
     }),
     setPoStatus: (nos, status) => mutate((d) => { d.orders = d.orders.map((o) => (nos.includes(o.no) ? { ...o, status } : o)) }),
-    addEcr: (e) => mutate((d) => { const no = nextNo(d, 'ecr', (n) => `ECR-26-${p3(n)}`); d.ecrs = [{ ...e, no, date: M.TODAY, status: '접수' }, ...d.ecrs] }),
+    addEcr: (e) => { let no = ''; mutate((d) => { no = nextNo(d, 'ecr', (n) => `ECR-26-${p3(n)}`); d.ecrs = [{ ...e, no, date: M.TODAY, status: '접수' }, ...d.ecrs] }); return no },
     setEcr: (no, patch) => mutate((d) => { d.ecrs = d.ecrs.map((e) => (e.no === no ? { ...e, ...patch } : e)) }),
     addEco: (e) => {
       let no = ''

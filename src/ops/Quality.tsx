@@ -5,6 +5,8 @@ import { usePlm } from '../plm/store'
 import { Badge, DrawIcons, Field, Modal, PageHead } from '../plm/ui'
 import { INSPECTORS, type Fat, type FatResult, type Ncr } from './model'
 import { useOps } from './store'
+import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
+import { useAttach } from '../attach/store'
 import { Empty, GridBar, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 수입검사: 입고분 합격/불합격 판정 → 합격분만 재고 반영, 불량은 부적합(NCR) 자동 등록 */
@@ -35,7 +37,7 @@ export function IqcScreen() {
           <div className="seg full"><button className={tab === 'wait' ? 'on' : ''} onClick={() => setTab('wait')}>검사 대기 <em>{o.receipts.filter((x) => x.status === '검사대기').length}</em></button><button className={tab === 'all' ? 'on' : ''} onClick={() => setTab('all')}>전체</button></div>
           {list.map((x) => (
             <div key={x.no} className={`list-item ${x.no === r?.no ? 'on' : ''}`} onClick={() => { setCur(x.no); setDef({}) }}>
-              <div className="li-top"><b>{x.no}</b><Badge v={x.status} /></div>
+              <div className="li-top"><b>{x.no}<AttachCount entity="iqc" refId={x.no} /></b><Badge v={x.status} /></div>
               <div className="li-title">{x.supplier}</div>
               <div className="muted small">{x.poNo} · {x.projectNo}{x.unitCode ? `-${x.unitCode}` : ''} · {x.date}</div>
             </div>
@@ -58,6 +60,7 @@ export function IqcScreen() {
             </table>
             {pending ? <div className="form-grid mt"><Field label="검사 소견 (불량 시 NCR 내용)" wide><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 탭 위치 치수 불량 +0.4mm" /></Field></div> : r.note && <div className="opinion mt"><b>소견</b> {r.note}</div>}
             {!pending && o.ncrs.some((n) => n.ref === r.no) && <div className="banner warn mt">부적합 {o.ncrs.filter((n) => n.ref === r.no).map((n) => n.no).join(', ')} 등록됨 <span className="link" onClick={() => go('ncr')}>부적합 관리로</span></div>}
+            <AttachPanel entity="iqc" refId={r.no} title="검사 첨부 (성적서·측정 사진·CoC)" hint="검사성적서와 측정 사진을 첨부하세요. 불량이 있으면 사진이 부적합(NCR) 처리에 근거가 됩니다." />
           </div></div>
         ) : <div className="content-card"><Empty>입고 건을 선택하세요.</Empty></div>}
       </div>
@@ -93,7 +96,7 @@ export function FatScreen() {
         <div className="list-panel">
           {o.fats.map((x) => (
             <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => setCur(x.no)}>
-              <div className="li-top"><b>{x.no}</b><Badge v={x.status} /></div>
+              <div className="li-top"><b>{x.no}<AttachCount entity="fat" refId={x.no} /></b><Badge v={x.status} /></div>
               <div className="li-title">{s.projects.find((y) => y.no === x.projectNo)?.name} {x.machine}호기</div>
               <div className="muted small">{x.date} · 입회 {x.witness.split(' (')[0]}</div>
             </div>
@@ -116,6 +119,7 @@ export function FatScreen() {
                   <td><input className="cell-in" style={{ width: '100%' }} value={it.note} onChange={(e) => setItems(items.map((x, k) => (k === i ? { ...x, note: e.target.value } : x)))} /></td></tr>))}</tbody>
             </table>
             <div className="stat-row mt">{RESULTS.map((r) => <Kpi key={r} label={r} value={items.filter((i) => i.result === r).length} tone={r === '불합격' && fails.length ? 'bad' : r === '합격' ? 'good' : undefined} />)}</div>
+            <AttachPanel entity="fat" refId={f.no} title="FAT 첨부 (체크시트·보고서·사진·입회 서명본)" hint="FAT 체크시트·보고서, 시험 사진·영상, 고객 입회 서명본을 첨부하세요." />
           </div></div>
         ) : <div className="content-card"><Empty>FAT를 선택하세요.</Empty></div>}
       </div>
@@ -154,6 +158,7 @@ function FatCreate({ onClose, onDone, create }: { onClose: () => void; onDone: (
 export function NcrScreen() {
   const { s, go, toast } = usePlm()
   const { o, updateNcr, ncrToEcr, addNcr } = useOps()
+  const { rebind, discard } = useAttach()
   const [st, setSt] = useState<Ncr['status'] | ''>('')
   const [edit, setEdit] = useState<Ncr | null>(null)
   const [show, setShow] = useState(false)
@@ -170,13 +175,13 @@ export function NcrScreen() {
       <GridBar name="부적합목록" total={rows.length} picked={chk.picked.length} />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr>{chk.head}<th>NCR</th><th>발생일</th><th className="c">출처</th><th>프로젝트</th><th>품번/항목</th><th className="r">수량</th><th>내용</th><th className="c">처리</th><th>담당</th><th>ECR</th><th className="c">상태</th><th /></tr></thead>
+          <thead><tr>{chk.head}<th>NCR</th><th>발생일</th><th className="c">출처</th><th>프로젝트</th><th>품번/항목</th><th className="r">수량</th><th>내용</th><th className="c">처리</th><th>담당</th><th>ECR</th><th className="c">첨부</th><th className="c">상태</th><th /></tr></thead>
           <tbody>{rows.map((n) => (
             <tr key={n.no} className={`click ${chk.has(n.no) ? 'checked' : ''}`} onClick={() => setEdit({ ...n })}>
               {chk.cell(n.no)}<td><span className="link">{n.no}</span></td><td>{n.date}</td><td className="c">{n.source}</td><td>{n.projectNo}</td><td>{n.partNo !== '-' ? `${n.partNo} ` : ''}{n.name}</td><td className="r">{n.qty}</td><td className="wrap">{n.desc}</td><td className="c"><Badge v={n.disposition} t={n.disposition === '미정' ? 'red' : 'gray'} /></td><td>{n.owner}</td>
-              <td>{n.ecrNo && <Jump to="ecr">{n.ecrNo}</Jump>}</td><td className="c"><Badge v={n.status} /></td><td><button className="btn sm">처리</button></td>
+              <td>{n.ecrNo && <Jump to="ecr">{n.ecrNo}</Jump>}</td><AttachCell entity="ncr" refId={n.no} /><td className="c"><Badge v={n.status} /></td><td><button className="btn sm">처리</button></td>
             </tr>))}</tbody>
-          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, n) => a + n.qty, 0)}</td><td colSpan={6} className="r">{rows.length}건 (미종결 {rows.filter((n) => n.status !== '종결').length})</td></tr></tfoot>
+          <tfoot><tr><td /><td colSpan={5} className="c">합계</td><td className="r">{rows.reduce((a, n) => a + n.qty, 0)}</td><td colSpan={7} className="r">{rows.length}건 (미종결 {rows.filter((n) => n.status !== '종결').length})</td></tr></tfoot>
         </table>
       </div></div>
       {edit && (
@@ -194,10 +199,11 @@ export function NcrScreen() {
             <Field label="조치·재발 방지 대책" wide><input value={edit.action} onChange={(e) => setEdit({ ...edit, action: e.target.value })} placeholder="예: 재가공 후 재입고, 검사 기준서 개정" /></Field>
           </div>
           {edit.disposition === '미정' && <div className="hint mt">종결하려면 처리 방안과 조치 내용을 입력하세요.</div>}
+          <AttachPanel entity="ncr" refId={edit.no} title="불량 사진·8D 보고서·재작업 확인" />
         </Modal>
       )}
       {show && (
-        <Modal title="부적합 등록" onClose={() => setShow(false)} foot={<><button className="btn" onClick={() => setShow(false)}>취소</button><button className="btn primary" disabled={!nf.desc} onClick={() => { const line = s.bom.find((l) => l.partNo === nf.partNo); const no = addNcr({ date: TODAY, source: nf.source, projectNo: nf.projectNo, partNo: nf.partNo || '-', name: line?.name ?? nf.desc.slice(0, 16), qty: nf.qty, desc: nf.desc, disposition: '미정', cause: '', action: '', owner: '임지아' }); setShow(false); toast(`${no} 부적합을 등록했습니다.`) }}>등록</button></>}>
+        <Modal title="부적합 등록" onClose={() => { discard('ncr', 'new'); setShow(false) }} foot={<><button className="btn" onClick={() => { discard('ncr', 'new'); setShow(false) }}>취소</button><button className="btn primary" disabled={!nf.desc} onClick={() => { const line = s.bom.find((l) => l.partNo === nf.partNo); const no = addNcr({ date: TODAY, source: nf.source, projectNo: nf.projectNo, partNo: nf.partNo || '-', name: line?.name ?? nf.desc.slice(0, 16), qty: nf.qty, desc: nf.desc, disposition: '미정', cause: '', action: '', owner: '임지아' }); rebind('ncr', 'new', no); setShow(false); toast(`${no} 부적합을 등록했습니다.`) }}>등록</button></>}>
           <div className="form-grid">
             <Field label="출처"><select value={nf.source} onChange={(e) => setNf({ ...nf, source: e.target.value as Ncr['source'] })}>{['공정', '수입검사', 'FAT', '고객'].map((x) => <option key={x}>{x}</option>)}</select></Field>
             <Field label="프로젝트" wide><ProjectSelect value={nf.projectNo} onChange={(v) => setNf({ ...nf, projectNo: v, partNo: '' })} /></Field>
@@ -205,6 +211,7 @@ export function NcrScreen() {
             <Field label="수량"><input type="number" min={1} value={nf.qty} onChange={(e) => setNf({ ...nf, qty: Number(e.target.value) })} /></Field>
             <Field label="부적합 내용" wide><input value={nf.desc} onChange={(e) => setNf({ ...nf, desc: e.target.value })} /></Field>
           </div>
+          <AttachPanel entity="ncr" refId="new" title="불량 사진 첨부" hint="불량 부위 사진을 끌어다 놓으면 등록과 함께 저장됩니다." />
         </Modal>
       )}
     </div>
