@@ -54,6 +54,15 @@ export interface PriceInfo { partNo: string; supplier: string; price: number; le
 /** 품질담당자 (수입검사) */
 export const QC_STAFF = ['임지아', '강하은', '박도윤']
 export const QC_LEAD = '박도윤'
+/**
+ * 품목 유형별 검사 기본값. 품목 마스터가 없어도(엑셀 BOM 업로드로 처음 생긴 품번이어도) 이 규칙으로 정해지고,
+ * 품목·단가 마스터에서 품목마다 바꾼 값이 있으면 그 값이 우선합니다.
+ */
+export const defaultInsp = (l: { proc: string; name: string }): Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin' | 'qc'> => {
+  if (l.proc === '가공') return { insp: '전수', sampleRate: 0, sampleMin: 0, qc: '임지아' }
+  if (l.proc === '구매' && /(볼트|스크류|너트|와셔|핀|키|스페이서|커플링|베어링)/.test(l.name)) return { insp: '무검사', sampleRate: 0, sampleMin: 0, qc: '-' }
+  return l.proc === '소재' ? { insp: '샘플', sampleRate: 5, sampleMin: 1, qc: '강하은' } : { insp: '샘플', sampleRate: 10, sampleMin: 2, qc: '강하은' }
+}
 /** 입고 수량에 대한 검사 수량 */
 export const inspQty = (p: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'> | undefined, qty: number) =>
   !p || p.insp === '전수' ? qty : p.insp === '무검사' ? 0 : Math.min(qty, Math.max(p.sampleMin, Math.ceil(qty * p.sampleRate / 100)))
@@ -217,9 +226,7 @@ export const PRICES: PriceInfo[] = []
   BOM.filter((l) => l.proc !== '조립' && l.supplier).forEach((l) => {
     if (seen.has(l.partNo)) return
     seen.add(l.partNo)
-    const std = l.proc === '구매' && /(볼트|스크류|너트|와셔|핀|키|스페이서|커플링|베어링)/.test(l.name)
-    const insp: InspType = l.proc === '가공' ? '전수' : std ? '무검사' : '샘플'
-    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), insp, sampleRate: insp === '샘플' ? (l.proc === '소재' ? 5 : 10) : 0, sampleMin: insp === '샘플' ? (l.proc === '소재' ? 1 : 2) : 0, qc: l.proc === '가공' ? '임지아' : insp === '무검사' ? '-' : '강하은' })
+    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), ...defaultInsp(l) })
   })
 }
 

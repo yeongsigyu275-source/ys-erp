@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
-import { QC_LEAD, QC_STAFF, TODAY, dateAdd, fmt, inspQty, poAmount, unitQty } from '../plm/model'
+import { QC_LEAD, QC_STAFF, TODAY, dateAdd, defaultInsp, fmt, inspQty, poAmount, unitQty } from '../plm/model'
 import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
@@ -27,7 +27,8 @@ export function ReceiveScreen() {
   const [qc, setQc] = useState('')
   const pick = (no: string) => { setCur(no); setQty({}); setNote(''); setQc('') }
   const val = (partNo: string, left: number) => qty[partNo] ?? left
-  const pinfo = (partNo: string) => s.prices.find((p) => p.partNo === partNo)
+  // 품목 마스터 값 → 없으면 품목 유형별 기본값 (엑셀 BOM으로만 들어온 품번도 동작)
+  const pinfo = (partNo: string) => s.prices.find((p) => p.partNo === partNo) ?? (() => { const l = sel?.po.lines.find((x) => x.partNo === partNo); return l ? defaultInsp(l) : undefined })()
   const thisLines = lines.filter((l) => l.left > 0 && val(l.partNo, l.left) > 0)
   const needQc = thisLines.filter((l) => (pinfo(l.partNo)?.insp ?? '전수') !== '무검사')
   // 품목 마스터의 품질담당자 중 가장 많은 사람을 기본값으로 (입고 담당자가 바꿀 수 있음)
