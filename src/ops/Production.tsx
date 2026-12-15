@@ -72,56 +72,75 @@ function WoCreate({ onClose, onDone, create }: { onClose: () => void; onDone: (n
   )
 }
 
-/** 작업 실적 등록 */
+/** 작업 실적: 조회 화면 + [실적 등록] 등록 창 */
 export function WorkLogScreen() {
-  const { focus, toast } = usePlm()
-  const { o, addLog } = useOps()
-  const open = o.wos.filter((w) => w.status !== '완료')
-  const [f, setF] = useState({ woNo: focus.worklog ?? open[0]?.no ?? '', date: TODAY, worker: WORKERS[0], step: WO_STEPS[0] as string, hours: 8, progress: 0, note: '' })
-  useEffect(() => { if (focus.worklog) setF((x) => ({ ...x, woNo: focus.worklog! })) }, [focus.worklog])
-  const wo = o.wos.find((w) => w.no === f.woNo)
-  useEffect(() => { if (wo) setF((x) => ({ ...x, progress: Math.min(100, (wo.steps[x.step] ?? 0) + 20) })) }, [wo, f.step])
+  const { focus } = usePlm()
+  const { o } = useOps()
   const [filter, setFilter] = useState('')
-  const logs = o.logs.filter((l) => !filter || l.woNo === filter)
-  const submit = () => {
-    if (!wo) return
-    addLog({ woNo: f.woNo, date: f.date, worker: f.worker, step: f.step, hours: f.hours, note: f.note }, f.progress)
-    const done = WO_STEPS.every((s) => (s === f.step ? f.progress : wo.steps[s]) >= 100)
-    toast(done ? `${wo.no} 모든 공정이 100%가 되어 작업 완료 처리했습니다.` : `실적 ${f.hours}h 등록 · ${f.step} ${f.progress}%`)
-    setF({ ...f, note: '' })
-  }
+  const [worker, setWorker] = useState('')
+  const [reg, setReg] = useState<string | null>(null)
+  useEffect(() => { if (focus.worklog) { setFilter(focus.worklog); setReg(focus.worklog) } }, [focus.worklog])
+  const logs = o.logs.filter((l) => (!filter || l.woNo === filter) && (!worker || l.worker === worker))
+  const open = o.wos.filter((w) => w.status !== '완료')
   return (
     <div className="screen">
-      <PageHead crumb="생산" title="작업 실적" desc="작업자별 투입 시간과 공정 진척을 등록합니다. 네 공정(기구 조립·배선·공압 배관·단동 시운전)이 모두 100%가 되면 작업지시가 완료되고, 투입 공수는 프로젝트 노무비로 집계됩니다." />
+      <PageHead crumb="생산" title="작업 실적" desc="작업자별 투입 시간과 공정 진척 내역입니다. 새 실적은 [실적 등록]으로 입력합니다. 네 공정이 모두 100%가 되면 작업지시가 완료되고, 투입 공수는 프로젝트 노무비로 집계됩니다.">
+        <button className="btn primary" disabled={!open.length} onClick={() => setReg(filter && open.some((w) => w.no === filter) ? filter : open[0]?.no ?? null)}><Icon name="plus" />실적 등록</button>
+      </PageHead>
+      <div className="search-panel"><div className="search-fields">
+        <Field label="작업지시"><select value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체</option>{o.wos.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName}</option>)}</select></Field>
+        <Field label="작업자"><select value={worker} onChange={(e) => setWorker(e.target.value)}><option value="">전체</option>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
+      </div><div className="stat-row compact"><Kpi label="건수" value={logs.length} /><Kpi label="투입 시간" value={`${logs.reduce((a, l) => a + l.hours, 0)}h`} /><Kpi label="노무비" value={`${won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}원`} /></div></div>
       <div className="po-layout">
-        <div className="content-card scroll" style={{ minHeight: 0 }}><div className="pad">
-          <div className="section-title" style={{ marginTop: 0 }}>실적 등록</div>
-          <div className="form-grid">
-            <Field label="작업지시" wide><select value={f.woNo} onChange={(e) => setF({ ...f, woNo: e.target.value })}>{open.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName} ({w.status})</option>)}</select></Field>
-            <Field label="작업일"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-            <Field label="작업자"><select value={f.worker} onChange={(e) => setF({ ...f, worker: e.target.value })}>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
-            <Field label="공정"><select value={f.step} onChange={(e) => setF({ ...f, step: e.target.value })}>{WO_STEPS.map((s) => <option key={s}>{s}</option>)}</select></Field>
-            <Field label="투입 시간(h)"><input type="number" min={0.5} step={0.5} value={f.hours} onChange={(e) => setF({ ...f, hours: Number(e.target.value) })} /></Field>
-            <Field label={`공정 진척 (현재 ${wo?.steps[f.step] ?? 0}%)`}><input type="range" min={0} max={100} step={10} value={f.progress} onChange={(e) => setF({ ...f, progress: Number(e.target.value) })} /><b>{f.progress}%</b></Field>
-            <Field label="메모" wide><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
-          </div>
-          <button className="btn primary mt" disabled={!wo} onClick={submit}><Icon name="save" />실적 등록</button>
-          {wo && <>
-            <div className="section-title">{wo.no} 공정 진척</div>
-            <table className="tbl"><tbody>{WO_STEPS.map((s) => <tr key={s}><td>{s}</td><td><Progress v={wo.steps[s] ?? 0} w={220} /></td><td className="r">{o.logs.filter((l) => l.woNo === wo.no && l.step === s).reduce((a, l) => a + l.hours, 0)}h</td></tr>)}</tbody></table>
-          </>}
-          {!open.length && <Empty>진행 중인 작업지시가 없습니다.</Empty>}
-        </div></div>
         <div className="content-card" style={{ minHeight: 0 }}>
-          <div className="card-head"><b>실적 내역</b><select className="cell-in" value={filter} onChange={(e) => setFilter(e.target.value)}><option value="">전체 작업지시</option>{o.wos.map((w) => <option key={w.no}>{w.no}</option>)}</select></div>
           <div className="tbl-wrap"><table className="tbl">
             <thead><tr><th>일자</th><th>작업지시</th><th>작업자</th><th>공정</th><th className="r">시간</th><th className="r">노무비</th><th>메모</th></tr></thead>
             <tbody>{logs.map((l) => <tr key={l.id}><td>{l.date}</td><td>{l.woNo}</td><td>{l.worker}</td><td>{l.step}</td><td className="r">{l.hours}</td><td className="r">{won(l.hours * LABOR_RATE)}</td><td>{l.note}</td></tr>)}</tbody>
-            <tfoot><tr><td colSpan={4}>합계</td><td className="r">{logs.reduce((a, l) => a + l.hours, 0)}</td><td className="r">{won(logs.reduce((a, l) => a + l.hours, 0) * LABOR_RATE)}</td><td /></tr></tfoot>
-          </table></div>
+          </table>{!logs.length && <Empty>실적이 없습니다.</Empty>}</div>
         </div>
+        <div className="content-card scroll" style={{ minHeight: 0 }}><div className="pad">
+          <div className="section-title" style={{ marginTop: 0 }}>작업지시별 공정 진척</div>
+          {o.wos.filter((w) => !filter || w.no === filter).map((w) => (
+            <div key={w.no} className="mt">
+              <div className="row-end"><b>{w.no} {w.unitName}</b><Badge v={w.status} /></div>
+              <table className="tbl"><tbody>{WO_STEPS.map((s) => <tr key={s}><td>{s}</td><td><Progress v={w.steps[s] ?? 0} w={160} /></td></tr>)}</tbody></table>
+            </div>
+          ))}
+        </div></div>
       </div>
+      {reg && <WorkLogModal woNo={reg} onClose={() => setReg(null)} />}
     </div>
+  )
+}
+
+function WorkLogModal({ woNo, onClose }: { woNo: string; onClose: () => void }) {
+  const { toast } = usePlm()
+  const { o, addLog } = useOps()
+  const open = o.wos.filter((w) => w.status !== '완료')
+  const [f, setF] = useState({ woNo, date: TODAY, worker: WORKERS[0], step: WO_STEPS[0] as string, hours: 8, note: '' })
+  const wo = o.wos.find((w) => w.no === f.woNo)
+  const cur = wo?.steps[f.step] ?? 0
+  const [progress, setProgress] = useState(Math.min(100, cur + 20))
+  const pickStep = (step: string) => { setF({ ...f, step }); setProgress(Math.min(100, (wo?.steps[step] ?? 0) + 20)) }
+  const submit = () => {
+    if (!wo) return
+    addLog({ woNo: f.woNo, date: f.date, worker: f.worker, step: f.step, hours: f.hours, note: f.note }, progress)
+    const done = WO_STEPS.every((s) => (s === f.step ? progress : wo.steps[s]) >= 100)
+    toast(done ? `${wo.no} 모든 공정이 100%가 되어 작업 완료 처리했습니다.` : `실적 ${f.hours}h 등록 · ${f.step} ${progress}%`)
+    onClose()
+  }
+  return (
+    <Modal title="작업 실적 등록" onClose={onClose} foot={<><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={!wo || !f.hours} onClick={submit}><Icon name="save" />등록</button></>}>
+      <div className="form-grid">
+        <Field label="작업지시" wide><select value={f.woNo} onChange={(e) => setF({ ...f, woNo: e.target.value })}>{open.map((w) => <option key={w.no} value={w.no}>{w.no} {w.unitName} ({w.status})</option>)}</select></Field>
+        <Field label="작업일"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+        <Field label="작업자"><select value={f.worker} onChange={(e) => setF({ ...f, worker: e.target.value })}>{WORKERS.map((w) => <option key={w}>{w}</option>)}</select></Field>
+        <Field label="공정"><select value={f.step} onChange={(e) => pickStep(e.target.value)}>{WO_STEPS.map((s) => <option key={s}>{s}</option>)}</select></Field>
+        <Field label="투입 시간(h)"><input type="number" min={0.5} step={0.5} value={f.hours} onChange={(e) => setF({ ...f, hours: Number(e.target.value) })} /></Field>
+        <Field label={`공정 진척 (현재 ${cur}% → ${progress}%)`} wide><input type="range" min={0} max={100} step={10} value={progress} onChange={(e) => setProgress(Number(e.target.value))} /></Field>
+        <Field label="메모" wide><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></Field>
+      </div>
+    </Modal>
   )
 }
 

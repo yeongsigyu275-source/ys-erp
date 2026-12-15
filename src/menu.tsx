@@ -52,7 +52,7 @@ export const MODULES: (Module & { screens: MenuScreen[] })[] = [
   { id: 'prod', title: '생산', icon: 'factory', screens: [cs('wo', '작업지시', undefined, true), cs('worklog', '작업 실적'), cs('prodboard', '생산 현황판')] },
   { id: 'qc', title: '품질', icon: 'shield', screens: [cs('iqc', '수입검사'), cs('fat', 'FAT 출하 전 검사', undefined, true), cs('ncr', '부적합(NCR) 관리')] },
   { id: 'delivery', title: '출하·설치', icon: 'truck', screens: [cs('ship', '출하 관리'), cs('install', '설치·시운전'), cs('as', 'A/S 관리')] },
-  { id: 'cost', title: '원가', icon: 'coins', screens: [cs('cost', '프로젝트 원가', undefined, true), cs('expense', '경비 등록')] },
+  { id: 'cost', title: '원가', icon: 'coins', screens: [cs('cost', '프로젝트 원가', undefined, true), cs('expense', '경비 관리')] },
   { id: 'master', title: '기준정보', icon: 'db', screens: [cs('customer', '고객사 관리'), cs('supplier', '공급업체 관리'), cs('price', '품목·단가 마스터')] },
   { id: 'approval', title: '결재', icon: 'stamp', screens: [cs('approval', '결재함', undefined, true)] },
 ]

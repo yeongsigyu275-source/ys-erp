@@ -92,3 +92,23 @@
 @media (max-width: 1100px) { .home-grid, .kanban { grid-template-columns: 1fr; } }
 .pct.prog { display: inline-flex; height: auto; vertical-align: middle; }
 .list-item .pct.prog { margin-top: 6px; }
+
+/* ---------- 조회 / 등록 / 처리 구분 ---------- */
+.screen-head h1 { display: flex; align-items: center; gap: 8px; }
+.mode-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 4px; font-size: 12px; font-weight: 700; letter-spacing: .5px; flex: none; }
+.m-조회 { background: #e8edf5; color: #3b4a63; }
+.m-등록 { background: #1f9d55; color: #fff; }
+.m-처리 { background: #2563c9; color: #fff; }
+.m-수정 { background: #e8a317; color: #fff; }
+.mode-hint { margin: 2px 0 0; font-size: 11.5px; color: #8a93a3; }
+.modal-head h2 { display: flex; align-items: center; gap: 8px; }
+.modal.md-등록 { border-top: 4px solid #1f9d55; }
+.modal.md-등록 .modal-head { background: #effaf3; }
+.modal.md-수정 { border-top: 4px solid #e8a317; }
+.modal.md-수정 .modal-head { background: #fff8e8; }
+.modal.md-처리 { border-top: 4px solid #2563c9; }
+/* 조회 조건 영역 표시 */
+.search-panel:not(.col) .search-fields::before { content: '조회 조건'; align-self: flex-end; font-size: 11.5px; font-weight: 700; color: #6b7585; padding: 0 2px 9px 0; }
+/* 읽기 전용 값은 입력칸이 아니라 글자로 보이게 */
+.content-card .form-grid input[readonly], .content-card .form-grid select:disabled { border-color: transparent; background: #f6f7fa; color: #1f2633; opacity: 1; -webkit-appearance: none; appearance: none; }
+.cell-in[readonly] { border-color: transparent !important; background: transparent !important; }

@@ -21,13 +21,30 @@ export const tone = (v: string) => {
 }
 export const Badge = ({ v, t }: { v: string; t?: string }) => <span className={`badge ${t ?? tone(v)}`}>{v}</span>
 
-export function PageHead({ crumb, title, desc, children }: { crumb: string; title: string; desc: string; children?: ReactNode }) {
+export type Mode = '조회' | '등록' | '처리' | '수정'
+/** 화면 성격: 조회(목록·검색, 등록은 버튼 → 등록 창) / 등록(새 문서를 만드는 화면) / 처리(문서를 골라 판정·수량 입력) */
+const SCREEN_MODE: Record<string, Mode> = {
+  'BOM 등록': '등록', '도면 등록': '등록', '발주 생성': '등록',
+  'BOM 배포': '처리', 'ECO 변경 지시': '처리', 'ECN 변경 통보': '처리', '구매 BOM': '처리', '결재함': '처리',
+  '입고 처리': '처리', '자재 불출': '처리', '수입검사': '처리', 'FAT 출하 전 검사': '처리', '설치·시운전': '처리',
+}
+const MODE_HINT: Record<Mode, string> = {
+  조회: '조회 화면 · 위 조건은 검색용이며, 새로 만들 때는 오른쪽 버튼으로 등록 창을 엽니다',
+  등록: '등록 화면 · 새 문서를 작성해 저장합니다',
+  처리: '처리 화면 · 목록에서 문서를 골라 판정·수량을 입력하고 처리합니다',
+  수정: '수정',
+}
+export const ModeTag = ({ mode }: { mode: Mode }) => <span className={`mode-tag m-${mode}`}>{mode}</span>
+
+export function PageHead({ crumb, title, desc, children, mode }: { crumb: string; title: string; desc: string; children?: ReactNode; mode?: Mode }) {
+  const m = mode ?? SCREEN_MODE[title] ?? '조회'
   return (
-    <div className="screen-head">
+    <div className={`screen-head sh-${m}`}>
       <div>
         <div className="crumb">{crumb} <Icon name="chev" size={12} /> <b>{title}</b></div>
-        <h1>{title}</h1>
+        <h1><ModeTag mode={m} />{title}</h1>
         <p className="desc">{desc}</p>
+        <p className="mode-hint">{MODE_HINT[m]}</p>
       </div>
       {children && <div className="actions">{children}</div>}
     </div>
@@ -48,12 +65,15 @@ export function DrawIcons({ partNo }: { partNo: string }) {
   )
 }
 
-export function Modal({ title, onClose, children, foot, wide }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+const modalMode = (title: string): Mode => (/수정/.test(title) ? '수정' : /(등록|추가|작성|생성|접수|신규|지시)/.test(title) && !/완료/.test(title) ? '등록' : '처리')
+
+export function Modal({ title, onClose, children, foot, wide, mode }: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean; mode?: Mode }) {
+  const m = mode ?? modalMode(title)
   return (
     <div className="modal-back" onClick={onClose}>
-      <div className={`modal ${wide ? 'wide' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`modal ${wide ? 'wide' : ''} md-${m}`} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2>{title}</h2>
+          <h2><ModeTag mode={m} />{title}</h2>
           <button className="icon-btn" onClick={onClose} aria-label="닫기"><Icon name="x" /></button>
         </div>
         <div className="modal-content">{children}</div>

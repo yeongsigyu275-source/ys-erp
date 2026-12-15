@@ -31,7 +31,7 @@ export function CostScreen() {
     <div className="screen">
       <PageHead crumb="원가" title="프로젝트 원가" desc="수주 시 견적 원가로 잡힌 실행예산과 실제 원가를 비교합니다. 재료비는 발주확정 금액, 노무비는 작업 실적 공수, 경비는 경비 등록·출하 운송비에서 자동으로 집계됩니다.">
         <button className="btn" onClick={() => b && setEdit({ ...b })}><Icon name="edit" />실행예산 수정</button>
-        <button className="btn primary" onClick={() => go('expense', cur.so.projectNo)}><Icon name="plus" />경비 등록</button>
+        <button className="btn primary" onClick={() => go('expense', `new:${cur.so.projectNo}`)}><Icon name="plus" />경비 등록</button>
       </PageHead>
       <div className="content-card" style={{ minHeight: 0, flex: 'none' }}><div className="tbl-wrap">
         <table className="tbl">
@@ -78,32 +78,41 @@ export function CostScreen() {
   )
 }
 
-/** 경비 등록 */
+/** 경비 관리: 조회 화면 + [경비 등록] 등록 창 */
 export function ExpenseScreen() {
   const { focus, toast } = usePlm()
   const { o, addExpense } = useOps()
-  const [pj, setPj] = useState(focus.expense ?? '')
-  useEffect(() => { if (focus.expense) { setPj(focus.expense); setF((x) => ({ ...x, projectNo: focus.expense! })) } }, [focus.expense])
-  const [f, setF] = useState<Omit<Expense, 'id'>>({ date: TODAY, projectNo: focus.expense ?? '1251', category: '출장비', desc: '', amount: 0 })
-  const rows = o.expenses.filter((e) => !pj || e.projectNo === pj).sort((a, b) => b.date.localeCompare(a.date))
+  const [pj, setPj] = useState('')
+  const [cat, setCat] = useState('')
+  const [f, setF] = useState<Omit<Expense, 'id'> | null>(null)
+  const open = (projectNo: string) => setF({ date: TODAY, projectNo: projectNo || '1251', category: '출장비', desc: '', amount: 0 })
+  useEffect(() => { if (focus.expense?.startsWith('new:')) { const p = focus.expense.slice(4); setPj(p); open(p) } }, [focus.expense])
+  const rows = o.expenses.filter((e) => (!pj || e.projectNo === pj) && (!cat || e.category === cat)).sort((a, b) => b.date.localeCompare(a.date))
   return (
     <div className="screen">
-      <PageHead crumb="원가" title="경비 등록" desc="외주 가공·도장, 운송, 출장 등 프로젝트에 직접 들어간 경비를 등록합니다. 등록 즉시 프로젝트 원가에 반영됩니다." />
-      <div className="search-panel col">
-        <div className="search-fields">
-          <Field label="프로젝트"><ProjectSelect value={f.projectNo} onChange={(v) => setF({ ...f, projectNo: v })} /></Field>
-          <Field label="일자"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
-          <Field label="구분"><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as Expense['category'] })}>{['외주비', '운송비', '출장비', '기타경비', '재료비'].map((x) => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="내용" wide><input value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} placeholder="예: 설치 출장 2명 3일" /></Field>
-          <Field label="금액"><input value={fmt(f.amount)} onChange={(e) => setF({ ...f, amount: num(e.target.value) })} /></Field>
-          <button className="btn primary self-end" disabled={!f.desc || !f.amount} onClick={() => { addExpense(f); setF({ ...f, desc: '', amount: 0 }); toast(`${f.projectNo} ${f.category} ${fmt(f.amount)}원을 등록했습니다.`) }}><Icon name="plus" />등록</button>
-        </div>
-      </div>
-      <div className="search-panel"><div className="search-fields"><Field label="조회 프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field></div><div className="stat-row compact"><Kpi label="합계" value={`${fmt(rows.reduce((a, e) => a + e.amount, 0))}원`} /></div></div>
+      <PageHead crumb="원가" title="경비 관리" desc="외주 가공·도장, 운송, 출장 등 프로젝트에 직접 들어간 경비 내역입니다. 새 경비는 [경비 등록]으로 등록하며, 등록 즉시 프로젝트 원가에 반영됩니다.">
+        <button className="btn primary" onClick={() => open(pj)}><Icon name="plus" />경비 등록</button>
+      </PageHead>
+      <div className="search-panel"><div className="search-fields">
+        <Field label="프로젝트"><ProjectSelect all value={pj} onChange={setPj} /></Field>
+        <Field label="구분"><select value={cat} onChange={(e) => setCat(e.target.value)}><option value="">전체</option>{['재료비', '외주비', '운송비', '출장비', '기타경비'].map((x) => <option key={x}>{x}</option>)}</select></Field>
+      </div><div className="stat-row compact"><Kpi label="건수" value={rows.length} /><Kpi label="합계" value={`${fmt(rows.reduce((a, e) => a + e.amount, 0))}원`} /></div></div>
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl"><thead><tr><th>일자</th><th>프로젝트</th><th className="c">구분</th><th>내용</th><th className="r">금액</th></tr></thead>
           <tbody>{rows.map((e) => <tr key={e.id}><td>{e.date}</td><td>{e.projectNo}</td><td className="c"><Badge v={e.category} t="gray" /></td><td>{e.desc}</td><td className="r">{fmt(e.amount)}</td></tr>)}</tbody></table>
       </div></div>
+      {f && (
+        <Modal title="경비 등록" onClose={() => setF(null)} foot={<><button className="btn" onClick={() => setF(null)}>취소</button><button className="btn primary" disabled={!f.desc || !f.amount} onClick={() => { addExpense(f); setF(null); setPj(f.projectNo); toast(`${f.projectNo} ${f.category} ${fmt(f.amount)}원을 등록했습니다.`) }}><Icon name="save" />등록</button></>}>
+          <div className="form-grid">
+            <Field label="프로젝트" wide><ProjectSelect value={f.projectNo} onChange={(v) => setF({ ...f, projectNo: v })} /></Field>
+            <Field label="일자"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+            <Field label="구분"><select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value as Expense['category'] })}>{['외주비', '운송비', '출장비', '기타경비', '재료비'].map((x) => <option key={x}>{x}</option>)}</select></Field>
+            <Field label="금액 (원)"><input value={f.amount ? fmt(f.amount) : ''} onChange={(e) => setF({ ...f, amount: num(e.target.value) })} placeholder="0" /></Field>
+            <Field label="내용" wide><input value={f.desc} onChange={(e) => setF({ ...f, desc: e.target.value })} placeholder="예: 설치 출장 2명 3일" /></Field>
+          </div>
+          <div className="hint mt">내용과 금액을 입력하면 [등록]이 활성화됩니다.</div>
+        </Modal>
+      )}
     </div>
   )
 }

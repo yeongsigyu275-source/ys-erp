@@ -22,8 +22,6 @@ export function QuoteScreen() {
   useEffect(() => { if (focus.quote) { setCur(focus.quote); setDraft(null) } }, [focus.quote])
   const list = o.quotes.filter((q) => !tab || q.status === tab)
   const q = o.quotes.find((x) => x.no === cur)
-  const view = draft ?? q
-  const editable = !!draft
   const set = (patch: Partial<Quote>) => setDraft((d) => (d ? { ...d, ...patch } : d))
   const setLine = (i: number, patch: Partial<QuoteLine>) => draft && set({ lines: draft.lines.map((l, k) => (k === i ? { ...l, ...patch } : l)) })
   const save = () => {
@@ -32,13 +30,11 @@ export function QuoteScreen() {
     const no = saveQuote(draft)
     setCur(no); setDraft(null); toast(`${no} 견적을 저장했습니다.`)
   }
-  const amt = view ? quoteAmount(view) : 0
-  const cost = view ? quoteCost(view) : 0
   const counts = (st: QuoteStatus) => o.quotes.filter((x) => x.status === st).length
   return (
     <div className="screen">
       <PageHead crumb="영업" title="견적 관리" desc="설비 견적을 Unit·항목 단위로 작성하고 예상 원가와 이익률을 함께 봅니다. 제출한 견적을 '수주확정'하면 수주와 프로젝트·Unit이 한 번에 만들어져 설계로 넘어갑니다.">
-        <button className="btn primary" onClick={() => { setDraft(blankQuote(o.customers[0].name)); setCur('') }}><Icon name="plus" />신규 견적</button>
+        <button className="btn primary" onClick={() => setDraft(blankQuote(o.customers[0].name))}><Icon name="plus" />신규 견적</button>
       </PageHead>
       <div className="stat-row compact">
         <Kpi label="작성중" value={counts('작성중')} /><Kpi label="제출 (결과 대기)" value={counts('제출')} tone="warn" /><Kpi label="수주확정" value={counts('수주확정')} tone="good" /><Kpi label="실주" value={counts('실주')} tone="bad" />
@@ -48,29 +44,55 @@ export function QuoteScreen() {
         <div className="list-panel">
           <div className="seg full">{(['', '작성중', '제출', '수주확정', '실주'] as const).map((k) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{k || '전체'}</button>)}</div>
           {list.map((x) => (
-            <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => { setCur(x.no); setDraft(null) }}>
+            <div key={x.no} className={`list-item ${x.no === cur ? 'on' : ''}`} onClick={() => setCur(x.no)}>
               <div className="li-top"><b>{x.no}</b><Badge v={x.status} /></div>
               <div className="li-title">{x.title}</div>
               <div className="muted small">{x.customer} · {won(quoteAmount(x))}원</div>
             </div>
           ))}
         </div>
-        {view ? (
+        {q ? (
           <div className="content-card scroll">
             <div className="pad">
               <div className="row-end">
-                <h2 className="doc-title">{draft && !draft.no ? '신규 견적' : view.title} {q && !draft && <Badge v={view.status} />}</h2>
+                <h2 className="doc-title">{q!.title} <Badge v={q!.status} /></h2>
                 <div className="actions">
-                  {!draft && q && q.status === '작성중' && <button className="btn" onClick={() => setDraft({ ...q })}><Icon name="edit" />수정</button>}
-                  {!draft && q && q.status === '작성중' && <button className="btn primary" onClick={() => { setQuoteStatus(q.no, '제출'); toast(`${q.no} 견적을 고객사에 제출 처리했습니다.`) }}><Icon name="send" />제출</button>}
-                  {!draft && q && q.status === '제출' && <><button className="btn" onClick={() => setLost('')}>실주 처리</button><button className="btn primary" onClick={() => setConfirm(true)}><Icon name="check" />수주확정</button></>}
-                  {!draft && q && q.status === '수주확정' && q.orderNo && <button className="btn" onClick={() => go('salesorder', q.orderNo)}>수주 {q.orderNo} 보기</button>}
-                  {!draft && q && <button className="btn" onClick={() => setPrint(true)}><Icon name="print" />견적서</button>}
-                  {draft && <><button className="btn" onClick={() => setDraft(null)}>취소</button><button className="btn primary" onClick={save}><Icon name="save" />저장</button></>}
+                  {q && q.status === '작성중' && <button className="btn" onClick={() => setDraft({ ...q })}><Icon name="edit" />수정</button>}
+                  {q && q.status === '작성중' && <button className="btn primary" onClick={() => { setQuoteStatus(q.no, '제출'); toast(`${q.no} 견적을 고객사에 제출 처리했습니다.`) }}><Icon name="send" />제출</button>}
+                  {q && q.status === '제출' && <><button className="btn" onClick={() => setLost('')}>실주 처리</button><button className="btn primary" onClick={() => setConfirm(true)}><Icon name="check" />수주확정</button></>}
+                  {q && q.status === '수주확정' && q.orderNo && <button className="btn" onClick={() => go('salesorder', q.orderNo)}>수주 {q.orderNo} 보기</button>}
+                  {q && <button className="btn" onClick={() => setPrint(true)}><Icon name="print" />견적서</button>}
                 </div>
               </div>
+              <QuoteBody view={q!} editable={false} set={() => {}} setLine={() => {}} draftNo={q?.no} />
+            </div>
+          </div>
+        ) : <div className="content-card"><Empty>견적을 선택하세요.</Empty></div>}
+      </div>
+      {draft && (
+        <Modal wide title={draft.no ? `${draft.no} 견적 수정` : '신규 견적 등록'} onClose={() => setDraft(null)} foot={<><button className="btn" onClick={() => setDraft(null)}>취소</button><button className="btn primary" onClick={save}><Icon name="save" />{draft.no ? '수정 저장' : '등록'}</button></>}>
+          <QuoteBody view={draft} editable set={set} setLine={setLine} draftNo={draft.no} />
+        </Modal>
+      )}
+      {confirm && q && <ConfirmOrderModal q={q} onClose={() => setConfirm(false)} />}
+      {lost !== null && q && (
+        <Modal title={`${q.no} 실주 처리`} onClose={() => setLost(null)} foot={<><button className="btn" onClick={() => setLost(null)}>취소</button><button className="btn primary" disabled={!lost} onClick={() => { setQuoteStatus(q.no, '실주', lost); setLost(null); toast('실주로 처리했습니다.') }}>실주 확정</button></>}>
+          <Field label="실주 사유" wide><select value={lost} onChange={(e) => setLost(e.target.value)}><option value="">선택</option>{['가격', '납기', '사양 미충족', '고객 계획 취소', '경쟁사 기존 거래'].map((r) => <option key={r}>{r}</option>)}</select></Field>
+        </Modal>
+      )}
+      {print && q && <QuotePrint q={q} onClose={() => setPrint(false)} />}
+    </div>
+  )
+}
+
+function QuoteBody({ view, editable, set, setLine, draftNo }: { view: Omit<Quote, 'no'>; editable: boolean; set: (p: Partial<Quote>) => void; setLine: (i: number, p: Partial<QuoteLine>) => void; draftNo?: string }) {
+  const { o } = useOps()
+  const amt = quoteAmount(view)
+  const cost = quoteCost(view)
+  return (
+    <>
               <div className="form-grid mt">
-                <Field label="견적번호"><input readOnly value={draft?.no ?? q?.no ?? '저장 시 부여'} /></Field>
+                <Field label="견적번호"><input readOnly value={draftNo ?? '저장 시 부여'} /></Field>
                 <Field label="고객사"><select disabled={!editable} value={view.customer} onChange={(e) => set({ customer: e.target.value })}>{o.customers.map((c) => <option key={c.name}>{c.name}</option>)}</select></Field>
                 <Field label="견적명" wide><input readOnly={!editable} value={view.title} onChange={(e) => set({ title: e.target.value })} placeholder="예: 리크 테스터 2대" /></Field>
                 <Field label="설비명"><input readOnly={!editable} value={view.equipment} onChange={(e) => set({ equipment: e.target.value })} /></Field>
@@ -99,18 +121,7 @@ export function QuoteScreen() {
               </table>
               {editable && <button className="btn sm mt" onClick={() => set({ lines: [...view.lines, { name: '', qty: 1, price: 0, cost: 0 }] })}><Icon name="plus" size={14} />항목 추가</button>}
               <div className="stat-row mt"><Kpi label="견적 금액" value={`${won(amt)}원`} /><Kpi label="VAT" value={`${won(amt * 0.1)}원`} /><Kpi label="예상 원가" value={`${won(cost)}원`} /><Kpi label="예상 이익" value={`${won(amt - cost)}원`} tone={amt - cost < 0 ? 'bad' : 'good'} sub={`이익률 ${amt ? Math.round((1 - cost / amt) * 100) : 0}%`} /></div>
-            </div>
-          </div>
-        ) : <div className="content-card"><Empty>견적을 선택하세요.</Empty></div>}
-      </div>
-      {confirm && q && <ConfirmOrderModal q={q} onClose={() => setConfirm(false)} />}
-      {lost !== null && q && (
-        <Modal title={`${q.no} 실주 처리`} onClose={() => setLost(null)} foot={<><button className="btn" onClick={() => setLost(null)}>취소</button><button className="btn primary" disabled={!lost} onClick={() => { setQuoteStatus(q.no, '실주', lost); setLost(null); toast('실주로 처리했습니다.') }}>실주 확정</button></>}>
-          <Field label="실주 사유" wide><select value={lost} onChange={(e) => setLost(e.target.value)}><option value="">선택</option>{['가격', '납기', '사양 미충족', '고객 계획 취소', '경쟁사 기존 거래'].map((r) => <option key={r}>{r}</option>)}</select></Field>
-        </Modal>
-      )}
-      {print && q && <QuotePrint q={q} onClose={() => setPrint(false)} />}
-    </div>
+    </>
   )
 }
 
