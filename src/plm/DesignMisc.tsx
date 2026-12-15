@@ -4,6 +4,7 @@ import { unitKey, unitQty, type BomLine } from './model'
 import { ReleaseModal } from './BomEditor'
 import { latestDrawings, orderedQty, usePlm } from './store'
 import { Badge, DrawIcons, Field, PageHead } from './ui'
+import { EtaCell, useEta } from '../ops/eta'
 
 /** BOM 배포 현황: Unit별 상태·버전·도면 매칭률, 배포 결재 요청 */
 export function BomRelease() {
@@ -115,6 +116,7 @@ export function BomCompare() {
 /** 역전개 (Where-used): 품번이 쓰인 프로젝트·Unit과 발주 상태 */
 export function WhereUsed() {
   const { s, focus, openViewer } = usePlm()
+  const etaOf = useEta()
   const [q, setQ] = useState('')
   useEffect(() => { if (focus.whereused) setQ(focus.whereused) }, [focus.whereused])
   const hits = q.trim().length >= 2 ? s.bom.filter((l) => l.partNo.toLowerCase().includes(q.trim().toLowerCase()) || l.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 300) : []
@@ -130,9 +132,9 @@ export function WhereUsed() {
         <div className="card-head"><b>사용처 {hits.length}건</b>{hits.length > 0 && <span className="muted">프로젝트 {new Set(hits.map((h) => h.projectNo)).size}곳 · Unit {new Set(hits.map((h) => h.projectNo + h.unitCode)).size}개</span>}</div>
         <div className="tbl-wrap">
           <table className="tbl">
-            <thead><tr><th>프로젝트</th><th>Unit</th><th>상위 Assy</th><th>품번</th><th>도면</th><th>품명</th><th>규격</th><th className="c">조달</th><th className="r">Unit당</th><th className="r">총 소요(×대수)</th><th className="r">발주</th><th className="r">재고</th><th className="c">Unit 상태</th></tr></thead>
+            <thead><tr><th>프로젝트</th><th>Unit</th><th>상위 Assy</th><th>품번</th><th>도면</th><th>품명</th><th>규격</th><th className="c">조달</th><th className="r">Unit당</th><th className="r">총 소요(×대수)</th><th className="r">발주</th><th className="r">재고</th><th className="c">입고 예정일</th><th className="c">Unit 상태</th></tr></thead>
             <tbody>
-              {!hits.length && <tr><td colSpan={13} className="empty"><Icon name="search" /> 품번이나 품명을 입력하세요.</td></tr>}
+              {!hits.length && <tr><td colSpan={14} className="empty"><Icon name="search" /> 품번이나 품명을 입력하세요.</td></tr>}
               {hits.map((l) => {
                 const p = s.projects.find((x) => x.no === l.projectNo)!; const u = s.units.find((x) => x.projectNo === l.projectNo && x.code === l.unitCode)!
                 const lines = s.bom.filter((x) => x.projectNo === l.projectNo && x.unitCode === l.unitCode)
@@ -141,7 +143,7 @@ export function WhereUsed() {
                   <tr key={l.id}>
                     <td>{p.no} {p.name}</td><td>{u.code} {u.name}</td><td>{l.level === 4 ? l.parent : '-'}</td><td><a className="link" onClick={() => openViewer(l.partNo)}>{l.partNo}</a></td><td><DrawIcons partNo={l.partNo} /></td>
                     <td>{l.name}</td><td>{l.spec}</td><td className="c">{l.proc}</td><td className="r">{unitQty(l, lines)}</td><td className="r">{need}</td>
-                    <td className="r">{l.proc === '조립' ? '-' : orderedQty(s.orders, l.projectNo, l.unitCode, l.partNo)}</td><td className="r">{s.stock[l.partNo] ?? '-'}</td><td className="c"><Badge v={u.state} /></td>
+                    <td className="r">{l.proc === '조립' ? '-' : orderedQty(s.orders, l.projectNo, l.unitCode, l.partNo)}</td><td className="r">{s.stock[l.partNo] ?? '-'}</td><td className="c nowrap">{l.proc === '조립' ? '' : <EtaCell compact i={etaOf(l.projectNo, l.unitCode, l.partNo)} />}</td><td className="c"><Badge v={u.state} /></td>
                   </tr>
                 )
               })}

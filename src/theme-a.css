@@ -184,3 +184,23 @@ a, .link { color: var(--navy); }
 .po-dash td.warn-cell { background: #FFF8E6; }
 .modal:has(.dash-items) { width: min(1280px, 96vw); }
 .num-link { font-weight: 700; }
+.eta-cell input[type=date] { width: 128px; }
+.eta-cell.changed input { border-color: #E3A008; background: #FFFBEB; }
+.eta-cell.late input { color: #D9342B; font-weight: 700; }
+
+/* ---------- 입고 예정일 ---------- */
+.eta { white-space: nowrap; }
+.eta.late { color: #D9342B; font-weight: 700; }
+.eta-mark { font-style: normal; font-size: 10px; color: #B45309; border: 1px solid #F0C36D; background: #FFF9EC; padding: 0 3px; margin-left: 3px; border-radius: 2px; }
+
+/* ---------- 열 숨기기 ---------- */
+.btn.on-filter { border-color: var(--navy); color: var(--navy); }
+.btn .cnt { font-style: normal; font-size: 11px; background: var(--navy); color: #fff; border-radius: 8px; padding: 0 5px; margin-left: 4px; }
+.colpick-back { position: fixed; inset: 0; z-index: 90; }
+.colpick { position: fixed; z-index: 91; width: 260px; background: #fff; border: 1px solid var(--line); border-top: 2px solid var(--navy); box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+.cp-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: #F5F7FA; border-bottom: 1px solid #E3E7ED; }
+.cp-all { display: flex; gap: 6px; align-items: center; padding: 7px 10px; border-bottom: 1px solid #EEF1F5; font-weight: 600; font-size: 12.5px; }
+.cp-list { max-height: 320px; overflow: auto; padding: 4px 0; }
+.cp-list label { display: flex; gap: 6px; align-items: center; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
+.cp-list label:hover { background: #F1F6FF; }
+.cp-foot { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-top: 1px solid #EEF1F5; }

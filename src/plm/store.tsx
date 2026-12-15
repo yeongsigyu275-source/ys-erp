@@ -41,6 +41,8 @@ interface Api {
   patchLines: (patch: Record<string, Partial<BomLine>>) => void
   addDrawings: (files: DrawingFile[]) => void
   createPOs: (pos: Omit<PurchaseOrder, 'no'>[]) => string[]
+  /** 발주서 품목의 납기예정일(구매팀) 수정. 빈 값이면 자동값으로 되돌림 */
+  setPoEta: (poNo: string, idx: number, eta: string, reason: string) => void
   submit: (input: SubmitInput) => string
   decide: (approvalNo: string, ok: boolean, comment?: string) => void
   setPoStatus: (nos: string[], status: M.PoStatus) => void
@@ -175,6 +177,18 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
     addDrawings: (files) => mutate((d) => {
       const keys = new Set(files.map((f) => f.fileName.toLowerCase()))
       d.drawings = [...d.drawings.filter((f) => !keys.has(f.fileName.toLowerCase())), ...files]
+    }),
+    setPoEta: (poNo, idx, eta, reason) => mutate((d) => {
+      d.orders = d.orders.map((o) => {
+        if (o.no !== poNo) return o
+        return { ...o, lines: o.lines.map((l, i) => {
+          if (i !== idx) return l
+          const { auto, buyer } = M.lineEta(o, l, d.prices)
+          const to = eta || auto
+          if (to === buyer) return l
+          return { ...l, eta: to === auto ? undefined : to, etaLog: [...(l.etaLog ?? []), { at: M.TODAY, by: M.ME, from: buyer, to, reason }] }
+        }) }
+      })
     }),
     createPOs: (pos) => {
       const nos: string[] = []

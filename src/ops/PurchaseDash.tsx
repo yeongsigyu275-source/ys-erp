@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { unitQty, type BomLine } from '../plm/model'
+import { EtaCell, useEta } from './eta'
 import { orderedQty, usePlm } from '../plm/store'
 import { Badge, DrawIcons, Field, Modal, PageHead } from '../plm/ui'
 import { useOps } from './store'
@@ -88,6 +89,7 @@ const match = (i: Item, k: Kind) => k === 'all' || (k === 'ordered' ? i.ord >= i
 /** 숫자를 누르면 열리는 품목 목록 */
 function ItemList({ row, kind, onKind, onClose }: { row: { p: { no: string; name: string; customer: string }; items: Item[] }; kind: Kind; onKind: (k: Kind) => void; onClose: () => void }) {
   const { go } = usePlm()
+  const etaOf = useEta()
   const list = row.items.filter((i) => match(i, kind))
   const state = (i: Item) => i.got >= i.need && i.need > 0 ? '입고완료' : i.pend ? '검사대기' : i.got > 0 ? '부분입고' : i.ord >= i.need ? '발주완료' : i.ord > 0 ? '부분발주' : '미발주'
   const foot = <>
@@ -101,16 +103,17 @@ function ItemList({ row, kind, onKind, onClose }: { row: { p: { no: string; name
         <div className="seg">{(Object.keys(KIND_LABEL) as Kind[]).map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => onKind(k)}>{KIND_LABEL[k]} {row.items.filter((i) => match(i, k)).length}</button>)}</div></div>
       <div className="tbl-wrap mt dash-items" style={{ maxHeight: '58vh' }}>
         <table className="tbl">
-          <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th>공급업체</th><th className="r">소요</th><th className="r">발주</th><th className="r">입고</th><th>발주서</th><th className="c">상태</th></tr></thead>
+          <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">조달</th><th>공급업체</th><th className="r">소요</th><th className="r">발주</th><th className="r">입고</th><th>발주서</th><th className="c">입고 예정일</th><th className="c">상태</th></tr></thead>
           <tbody>{list.map((i) => (
             <tr key={i.l.id}>
               <td>{i.l.unitCode}</td><td>{i.l.partNo}</td><td>{i.l.proc === '가공' && <DrawIcons partNo={i.l.partNo} />}</td><td>{i.l.name}</td><td>{i.l.spec || i.l.material}</td>
               <td className="c"><span className={`proc p-${i.l.proc}`}>{i.l.proc}</span></td><td>{i.l.supplier || <Badge v="업체 미정" t="gray" />}</td>
               <td className="r">{i.need}</td><td className={`r ${i.ord < i.need ? 'bad' : ''}`}>{i.ord}</td><td className={`r ${i.got < i.need ? 'bad' : ''}`}>{i.got}</td>
               <td>{i.pos.map((no) => <span key={no} className="link" onClick={() => { onClose(); go('polist', no) }}>{no} </span>)}</td>
+              <td className="c nowrap">{i.got >= i.need && i.need > 0 ? <span className="muted">입고 완료</span> : <EtaCell i={etaOf(i.l.projectNo, i.l.unitCode, i.l.partNo)} />}</td>
               <td className="c"><Badge v={state(i)} /></td>
             </tr>))}
-            {!list.length && <tr><td colSpan={12} className="empty">해당 품목이 없습니다.</td></tr>}</tbody>
+            {!list.length && <tr><td colSpan={13} className="empty">해당 품목이 없습니다.</td></tr>}</tbody>
         </table>
       </div>
     </Modal>

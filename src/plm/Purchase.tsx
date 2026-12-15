@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
-import { ME, SUPPLIERS, TODAY, dateAdd, fmt, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
+import { ETA_REASONS, ME, SUPPLIERS, TODAY, dateAdd, dateDiff, fmt, lineEta, poAmount, toPoLine, unitKey, unitQty, type BomLine, type Proc, type PurchaseOrder } from './model'
 import { ApprovalBadge, LINES, LinePicker } from './BomEditor'
 import { orderedQty, usePlm } from './store'
+import { useEta } from '../ops/eta'
 import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
 
 const SUP_NAMES = SUPPLIERS.map((x) => x.name)
@@ -272,13 +273,16 @@ export function SubmitPoModal({ pos, onClose }: { pos: PurchaseOrder[]; onClose:
 
 /** 발주서 관리 */
 export function PoList() {
-  const { s, focus, go, setPoStatus, toast, openViewer } = usePlm()
+  const { s, focus, go, setPoStatus, setPoEta, toast, openViewer } = usePlm()
   const [st, setSt] = useState('')
   const [sup, setSup] = useState('')
   const [pj, setPj] = useState('')
   const [cur, setCur] = useState<string | undefined>(focus.polist)
   const [checked, setChecked] = useState<Set<string>>(new Set())
   const [showSubmit, setShowSubmit] = useState(false)
+  const [etaEdit, setEtaEdit] = useState<{ idx: number; from: string; to: string; reason: string; memo: string } | null>(null)
+  const [etaLog, setEtaLog] = useState<number | null>(null)
+  const etaOf = useEta()
   useEffect(() => { if (focus.polist) setCur(focus.polist) }, [focus.polist])
   const rows = s.orders.filter((o) => (!st || o.status === st) && (!sup || o.supplier === sup) && (!pj || o.projectNo === pj))
   const po = s.orders.find((o) => o.no === cur)
@@ -316,9 +320,20 @@ export function PoList() {
               <div className="po-meta"><div><span>발주번호</span><b>{po.no}</b></div><div><span>발주일</span>{po.date}</div><div><span>공급업체</span><b>{po.supplier}</b></div><div><span>납기</span>{po.dueDate}</div><div><span>프로젝트</span>{po.projectNo} {s.projects.find((p) => p.no === po.projectNo)?.name}</div><div><span>기준</span>{po.basis}{po.unitCode ? ` ${po.unitCode}` : ''}</div></div>
               {po.ecoFlag && <div className="banner warn">설계변경 {po.ecoFlag}의 대상 품목이 들어 있습니다. 공급업체에 변경 도면을 보내고 수량·사양을 확인하세요. <a className="link" onClick={() => go('eco', po.ecoFlag)}>ECO 보기</a></div>}
               <table className="tbl">
-                <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">REV</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th></tr></thead>
-                <tbody>{po.lines.map((l, i) => <tr key={i}><td>{l.unitCode}</td><td><a className="link" onClick={() => openViewer(l.partNo)}>{l.partNo}</a></td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td>{l.spec || l.material}</td><td className="c">{l.rev}</td><td className="r">{l.qty}</td><td className="r">{fmt(l.price)}</td><td className="r">{fmt(l.qty * l.price)}</td></tr>)}</tbody>
-                <tfoot><tr><td colSpan={8}>공급가액</td><td className="r">{fmt(poAmount(po))}</td></tr><tr><td colSpan={8}>부가세</td><td className="r">{fmt(Math.round(poAmount(po) * 0.1))}</td></tr><tr><td colSpan={8}>합계</td><td className="r"><b>{fmt(Math.round(poAmount(po) * 1.1))}</b></td></tr></tfoot>
+                <thead><tr><th>Unit</th><th>품번</th><th>도면</th><th>품명</th><th>규격/재질</th><th className="c">REV</th><th className="r">수량</th><th className="r">단가</th><th className="r">금액</th><th className="c" title="발주일 + 품목 마스터 L/T">납기예정(자동)</th><th className="c" title="자동값이 기본, 구매팀이 공급업체 회신에 맞춰 수정">납기예정(구매팀)</th></tr></thead>
+                <tbody>{po.lines.map((l, i) => {
+                  const e = lineEta(po, l, s.prices)
+                  const lt = s.prices.find((p) => p.partNo === l.partNo)?.leadDays
+                  const closed = po.status === '취소'
+                  return <tr key={i}><td>{l.unitCode}</td><td><a className="link" onClick={() => openViewer(l.partNo)}>{l.partNo}</a></td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td>{l.spec || l.material}</td><td className="c">{l.rev}</td><td className="r">{l.qty}</td><td className="r">{fmt(l.price)}</td><td className="r">{fmt(l.qty * l.price)}</td>
+                    <td className="c nowrap">{e.auto}<div className="muted small">{lt ? `L/T ${lt}일` : '희망 납기'}</div></td>
+                    {(() => { const w = etaOf(po.projectNo, l.unitCode, l.partNo); const late = w.woStart && !w.done && e.buyer > w.woStart ? dateDiff(w.woStart, e.buyer) : 0; return (
+                    <td className={`c nowrap eta-cell ${e.changed ? 'changed' : ''} ${late ? 'late' : ''}`} title={late ? `${w.woNo} 착수일 ${w.woStart}보다 ${late}일 늦음` : ''}>
+                      <input type="date" className="cell-in" value={e.buyer} disabled={closed} onChange={(ev) => ev.target.value && ev.target.value !== e.buyer && setEtaEdit({ idx: i, from: e.buyer, to: ev.target.value, reason: ETA_REASONS[0], memo: '' })} />
+                      <div className="small">{e.changed && <Badge v={`${e.buyer > e.auto ? '+' : ''}${dateDiff(e.auto, e.buyer)}일`} t={e.buyer > e.auto ? 'amber' : 'green'} />}{late > 0 && <> <Badge v={`착수 +${late}일`} t="red" /></>}{(l.etaLog?.length ?? 0) > 0 && <> <span className="link" onClick={() => setEtaLog(i)}>이력 {l.etaLog!.length}</span></>}</div>
+                    </td>) })()}</tr>
+                })}</tbody>
+                <tfoot><tr><td colSpan={8}>공급가액</td><td className="r">{fmt(poAmount(po))}</td><td colSpan={2} /></tr><tr><td colSpan={8}>부가세</td><td className="r">{fmt(Math.round(poAmount(po) * 0.1))}</td><td colSpan={2} /></tr><tr><td colSpan={8}>합계</td><td className="r"><b>{fmt(Math.round(poAmount(po) * 1.1))}</b></td><td colSpan={2} /></tr></tfoot>
               </table>
               <div className="muted small">BOM 버전 V{po.lines[0]?.bomVer ?? 0} 기준 · 가공품 {po.lines.filter((l) => l.proc === '가공').length}건은 도면 PDF 자동 첨부 대상</div>
             </div>
@@ -326,6 +341,24 @@ export function PoList() {
         </div>
       </div>
       {showSubmit && <SubmitPoModal pos={sel} onClose={() => { setShowSubmit(false); setChecked(new Set()) }} />}
+      {etaEdit && po && (() => { const l = po.lines[etaEdit.idx]; const auto = lineEta(po, l, s.prices).auto; return (
+        <Modal mode="수정" title={`납기예정일 변경 · ${l.partNo}`} onClose={() => setEtaEdit(null)} foot={<><button className="btn" onClick={() => setEtaEdit(null)}>취소</button><button className="btn primary" onClick={() => { const reason = etaEdit.reason + (etaEdit.memo ? ` - ${etaEdit.memo}` : ''); setPoEta(po.no, etaEdit.idx, etaEdit.to, reason); toast(`${l.partNo} 납기예정일을 ${etaEdit.to}로 바꿨습니다. 설계·생산 화면에도 바로 반영됩니다.`); setEtaEdit(null) }}>저장</button></>}>
+          <div className="muted">{po.no} · {po.supplier} · {l.name} {l.qty}개 · 자동 계산 {auto}</div>
+          <div className="form-grid mt">
+            <Field label="변경 전"><input readOnly value={etaEdit.from} /></Field>
+            <Field label="변경 후"><input type="date" value={etaEdit.to} onChange={(e) => setEtaEdit({ ...etaEdit, to: e.target.value })} /></Field>
+            <Field label="변경 사유"><select value={etaEdit.reason} onChange={(e) => setEtaEdit({ ...etaEdit, reason: e.target.value })}>{ETA_REASONS.map((r) => <option key={r}>{r}</option>)}</select></Field>
+            <Field label="메모 (선택)" wide><input value={etaEdit.memo} onChange={(e) => setEtaEdit({ ...etaEdit, memo: e.target.value })} placeholder="예: 공급사 담당 김OO 통화, 소재 입고 지연" /></Field>
+          </div>
+          {etaEdit.to !== auto && etaEdit.to === etaEdit.from ? null : etaEdit.to === auto && <div className="hint mt">자동 계산값과 같아 '자동'으로 되돌립니다.</div>}
+        </Modal>) })()}
+      {etaLog !== null && po && (
+        <Modal mode="조회" title={`납기예정일 변경 이력 · ${po.lines[etaLog].partNo}`} onClose={() => setEtaLog(null)} foot={<button className="btn" onClick={() => setEtaLog(null)}>닫기</button>}>
+          <table className="tbl"><thead><tr><th>변경일</th><th>담당</th><th>변경 전</th><th>변경 후</th><th className="r">차이</th><th>사유</th></tr></thead>
+            <tbody>{[...(po.lines[etaLog].etaLog ?? [])].reverse().map((h, k) => <tr key={k}><td>{h.at}</td><td>{h.by}</td><td>{h.from}</td><td><b>{h.to}</b></td><td className={`r ${h.to > h.from ? 'bad' : ''}`}>{h.to > h.from ? '+' : ''}{dateDiff(h.from, h.to)}일</td><td className="wrap">{h.reason}</td></tr>)}</tbody></table>
+          <div className="muted small mt">자동 계산값: {lineEta(po, po.lines[etaLog], s.prices).auto} (발주일 {po.date} + 품목 L/T)</div>
+        </Modal>
+      )}
     </div>
   )
 }

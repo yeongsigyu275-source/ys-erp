@@ -36,7 +36,13 @@ export interface BomLine {
 export interface BomVersion { version: number; releasedAt: string; eco?: string; lines: BomLine[] }
 export interface DrawingFile { fileName: string; partNo: string; rev: string; kind: DrawKind; size: number; uploadedAt: string; url?: string; real?: boolean }
 export type PoStatus = '작성중' | '결재중' | '발주확정' | '반려' | '취소'
-export interface PoLine { partNo: string; name: string; spec: string; material: string; proc: Proc; unitCode: string; qty: number; price: number; rev: string; bomVer: number; eco?: string }
+export interface PoLine { partNo: string; name: string; spec: string; material: string; proc: Proc; unitCode: string; qty: number; price: number; rev: string; bomVer: number; eco?: string; eta?: string /* 납기예정일(구매팀) */; etaLog?: EtaChange[] }
+export interface EtaChange { at: string; by: string; from: string; to: string; reason: string }
+export const ETA_REASONS = ['공급사 생산 지연', '공급사 회신 (납기 확정)', '자재 수급 지연', '조기 납품 가능', '운송 일정 변경', '사양·도면 확인 대기', '기타']
+/** 납기예정일(자동) = 발주일 + 품목 L/T, L/T가 없으면 발주서 희망 납기 */
+export const etaAuto = (po: { date: string; dueDate: string }, leadDays?: number) => (leadDays ? dateAdd(po.date, leadDays) : po.dueDate)
+/** 품목 한 줄의 납기예정일: 자동값과 구매팀 값(없으면 자동값) */
+export const lineEta = (po: { date: string; dueDate: string }, l: PoLine, prices: { partNo: string; leadDays: number }[]) => { const auto = etaAuto(po, prices.find((p) => p.partNo === l.partNo)?.leadDays); return { auto, buyer: l.eta ?? auto, changed: !!l.eta && l.eta !== auto } }
 export interface PurchaseOrder { no: string; date: string; supplier: string; projectNo: string; unitCode?: string; basis: '프로젝트' | 'Unit'; dueDate: string; buyer: string; status: PoStatus; approvalNo?: string; lines: PoLine[]; ecoFlag?: string }
 export type StepState = '기안' | '대기' | '승인' | '반려'
 export interface ApprovalStep { role: string; name: string; state: StepState; at?: string; comment?: string }
@@ -277,6 +283,10 @@ export const APPROVALS: Approval[] = []
   APPROVALS.push({ no: 'AP-2612-0007', kind: '발주품의', title: '[1248 2차전지 노칭 설비] 프레임 Unit 가공품 발주 품의', drafter: ME, date: '2026-12-10', refs: pending.map((p) => p.no), amount: pending.reduce((a, p) => a + poAmount(p), 0), steps: steps('승인', '대기', '2026-12-11'), status: '진행중' })
   pending.forEach((p) => { p.approvalNo = 'AP-2612-0007' })
   APPROVALS.push({ no: 'AP-2612-0005', kind: 'BOM배포', title: '[1248] 이송 Unit BOM V0 배포 요청', drafter: '정도윤', date: '2026-12-09', refs: ['1248-04'], steps: [{ role: '기안', name: '정도윤', state: '기안', at: '2026-12-09' }, { role: '검토', name: `${ME} 과장`, state: '대기' }, { role: '승인', name: '김민준 팀장', state: '대기' }], status: '진행중' })
+}
+// 데모: 1251-03 발주 일부 품목은 구매팀이 공급업체 회신을 받아 납기를 늦춰 둠
+{
+  ORDERS.filter((o) => o.projectNo === '1251' && o.unitCode === '03').slice(0, 2).forEach((o, k) => { const l = o.lines[0]; const lt = PRICES.find((p) => p.partNo === l.partNo)?.leadDays; const auto = etaAuto(o, lt); l.eta = dateAdd(auto, k ? 3 : 7); l.etaLog = [{ at: dateAdd(o.date, 2), by: '오예린', from: auto, to: l.eta, reason: k ? '공급사 회신 (납기 확정)' : '공급사 생산 지연' }] })
 }
 
 // ---------- 설계변경 ----------

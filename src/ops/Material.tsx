@@ -5,6 +5,7 @@ import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
 import { receivedQty, useOps } from './store'
+import { EtaCell, useEta } from './eta'
 import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 입고 처리: 발주확정 발주서 기준으로 입고 수량을 등록 → 수입검사 대기 */
@@ -174,6 +175,7 @@ export function IssueScreen() {
   const lines = wo ? pickList(wo, s) : []
   const val = (partNo: string, def: number) => qty[partNo] ?? def
   const short = lines.filter((l) => l.remain > l.stock)
+  const etaOf = useEta()
   const submit = () => {
     if (!wo) return
     const q: Record<string, number> = {}
@@ -208,12 +210,13 @@ export function IssueScreen() {
               <button className="btn primary" onClick={submit}><Icon name="check" />불출 처리</button></div></div>
             {short.length > 0 && <div className="banner warn">재고 부족 {short.length}개 품목: 입고 처리 또는 발주가 필요합니다. <span className="link" onClick={() => go('receive', wo.projectNo)}>입고 처리로 이동</span></div>}
             <table className="tbl mt">
-              <thead><tr><th>품번</th><th>품명</th><th className="c">조달</th><th className="r">소요</th><th className="r">기불출</th><th className="r">잔량</th><th className="r">현재고</th><th className="r">이번 불출</th><th className="c">상태</th></tr></thead>
+              <thead><tr><th>품번</th><th>품명</th><th className="c">조달</th><th className="r">소요</th><th className="r">기불출</th><th className="r">잔량</th><th className="r">현재고</th><th className="r">이번 불출</th><th className="c">상태</th><th className="c">입고 예정일</th></tr></thead>
               <tbody>{lines.map((l) => (
                 <tr key={l.partNo} className={l.remain === 0 ? 'done' : ''}>
                   <td>{l.partNo}</td><td>{l.name}</td><td className="c"><span className={`proc p-${l.proc}`}>{l.proc}</span></td><td className="r">{l.need}</td><td className="r">{l.issued}</td><td className="r">{l.remain}</td><td className={`r ${l.remain > l.stock ? 'bad' : ''}`}>{l.stock}</td>
                   <td className="r">{l.remain > 0 && l.stock > 0 ? <input className="cell-in r" style={{ width: 56 }} value={val(l.partNo, l.def)} onChange={(e) => setQty({ ...qty, [l.partNo]: num(e.target.value) })} /> : ''}</td>
                   <td className="c">{l.remain === 0 ? <Badge v="불출완료" /> : l.stock >= l.remain ? <Badge v="불출가능" t="blue" /> : l.stock > 0 ? <Badge v="일부 부족" t="amber" /> : <Badge v="재고 부족" />}</td>
+                  <td className="c nowrap">{l.remain > l.stock ? <EtaCell i={etaOf(wo.projectNo, wo.unitCode, l.partNo)} /> : ''}</td>
                 </tr>))}</tbody>
             </table>
           </div></div>
