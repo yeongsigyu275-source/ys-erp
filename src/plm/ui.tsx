@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { themeQuartz } from 'ag-grid-community'
 import { Icon } from '../Icon'
 import { latestDrawings, usePlm } from './store'
@@ -42,9 +42,9 @@ export function PageHead({ crumb, title, desc, children, mode }: { crumb: string
     <div className={`screen-head sh-${m}`}>
       <div>
         <div className="crumb">{crumb} <Icon name="chev" size={12} /> <b>{title}</b></div>
-        <h1><ModeTag mode={m} />{title}</h1>
-        <p className="desc">{desc}</p>
-        <p className="mode-hint">{MODE_HINT[m]}</p>
+        <h1><ModeTag mode={m} />{title}<InfoTip text={desc} sub={MODE_HINT[m]} /></h1>
+        <p className="desc help-only">{desc}</p>
+        <p className="mode-hint help-only">{MODE_HINT[m]}</p>
       </div>
       {children && <div className="actions">{children}</div>}
     </div>
@@ -86,3 +86,44 @@ export function Modal({ title, onClose, children, foot, wide, mode }: { title: s
 export const Field = ({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) => (
   <label className={`sf ${wide ? 'wide' : ''}`}><span>{label}</span>{children}</label>
 )
+
+/* ---------- 화면 도움말 모드 ----------
+ * 기본은 꺼짐: 화면 설명은 제목 옆 ⓘ 말풍선으로만 보이고, 안내 배너는 한 줄로 줄어듭니다.
+ * 켜면 예전처럼 설명 문장과 안내가 모두 펼쳐집니다 (신규 사용자·교육용). 설정은 브라우저에 기억합니다. */
+const helpSubs = new Set<() => void>()
+let helpOn = (() => { try { return localStorage.getItem('help-mode') === '1' } catch { return false } })()
+if (typeof document !== 'undefined') document.body.classList.toggle('help-on', helpOn)
+export function setHelp(v: boolean) {
+  helpOn = v
+  try { localStorage.setItem('help-mode', v ? '1' : '0') } catch { /* 무시 */ }
+  document.body.classList.toggle('help-on', v)
+  helpSubs.forEach((f) => f())
+}
+export const useHelp = () => useSyncExternalStore((f) => { helpSubs.add(f); return () => { helpSubs.delete(f) } }, () => helpOn)
+
+/** 제목 옆 ⓘ: 마우스를 올리거나 누르면 화면 설명이 말풍선으로 뜸 */
+export function InfoTip({ text, sub }: { text: string; sub?: string }) {
+  const [pin, setPin] = useState(false)
+  if (!text) return null
+  return (
+    <span className={`info-tip ${pin ? 'pin' : ''}`} onMouseLeave={() => setPin(false)}>
+      <button type="button" className="it-btn" onClick={() => setPin(!pin)} aria-label="화면 설명">i</button>
+      <span className="it-pop" role="tooltip"><span className="it-text">{text}</span>{sub && <span className="it-sub">{sub}</span>}</span>
+    </span>
+  )
+}
+
+/** 안내 배너: 한 줄로 줄이고(전체 문장은 마우스를 올리면 보임) ×로 닫으면 다시 안 보임. 도움말 모드에서는 항상 펼침 */
+export function GuideBanner({ id, children, className = '' }: { id: string; children: ReactNode; className?: string }) {
+  const help = useHelp()
+  const key = `banner-closed:${id}`
+  const [closed, setClosed] = useState(() => { try { return localStorage.getItem(key) === '1' } catch { return false } })
+  if (closed && !help) return null
+  const close = () => { setClosed(true); try { localStorage.setItem(key, '1') } catch { /* 무시 */ } }
+  return (
+    <div className={`banner info guide ${className}`}>
+      <span className="gb-text" title={typeof children === 'string' ? children : undefined}>{children}</span>
+      {!help && <button className="gb-close" onClick={close} title="닫기 (도움말 모드에서 다시 볼 수 있음)">×</button>}
+    </div>
+  )
+}

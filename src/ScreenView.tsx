@@ -1,3 +1,4 @@
+import { InfoTip } from './plm/ui'
 import { useMemo, useRef, useState } from 'react'
 import { AgGridReact } from 'ag-grid-react'
 import { themeQuartz, type ColDef as AgColDef, type ICellRendererParams } from 'ag-grid-community'
@@ -92,8 +93,8 @@ export default function ScreenView({ moduleTitle, screen }: { moduleTitle: strin
       <div className="screen-head">
         <div>
           <div className="crumb">{moduleTitle} <Icon name="chev" size={12} /> <b>{screen.title}</b></div>
-          <h1>{screen.title}<button className="fav" title="즐겨찾기"><Icon name="star" size={15} /></button></h1>
-          <p className="desc">{screen.desc}</p>
+          <h1>{screen.title}<InfoTip text={screen.desc} /><button className="fav" title="즐겨찾기"><Icon name="star" size={15} /></button></h1>
+          <p className="desc help-only">{screen.desc}</p>
         </div>
         <div className="actions">
           <button className="btn primary" onClick={() => setShowNew(true)}><Icon name="plus" />신규</button>

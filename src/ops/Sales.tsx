@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../Icon'
 import { DESIGNERS, ME, TODAY, dateAdd, fmt } from '../plm/model'
 import { usePlm } from '../plm/store'
-import { Badge, Field, Modal, PageHead } from '../plm/ui'
+import { Badge, Field, GuideBanner, Modal, PageHead } from '../plm/ui'
 import { PAY_TERMS, STAFF_SALES, quoteAmount, quoteCost, won, type Invoice, type Quote, type QuoteLine, type QuoteStatus } from './model'
 import { useOps } from './store'
 import { Empty, GridBar, Jump, Kpi, num, useChecks, SplitToggle } from './ui'
@@ -140,7 +140,7 @@ function ConfirmOrderModal({ q, onClose }: { q: Quote; onClose: () => void }) {
   }
   return (
     <Modal wide title={`수주확정 · ${q.no}`} onClose={onClose} foot={<><button className="btn" onClick={onClose}>취소</button><button className="btn primary" disabled={dup || !f.name} onClick={ok}><Icon name="check" />수주 등록 + 프로젝트 생성</button></>}>
-      <div className="banner info">수주가 등록되면 ① 프로젝트·Unit 생성(설계 BOM 작성 가능) ② 실행예산(견적 원가 기준) ③ 계약금·중도금·잔금 청구 일정 ④ 프로젝트 기본 일정이 자동으로 만들어집니다.</div>
+      <GuideBanner id="so-confirm">수주가 등록되면 ① 프로젝트·Unit 생성(설계 BOM 작성 가능) ② 실행예산(견적 원가 기준) ③ 계약금·중도금·잔금 청구 일정 ④ 프로젝트 기본 일정이 자동으로 만들어집니다.</GuideBanner>
       <div className="form-grid mt">
         <Field label="프로젝트번호"><input value={f.projectNo} onChange={(e) => setF({ ...f, projectNo: e.target.value })} /></Field>
         <Field label="프로젝트명" wide><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>

@@ -1,3 +1,4 @@
+import { setHelp, useHelp } from './plm/ui'
 import { useCallback, useMemo, useState } from 'react'
 import { CUSTOM, MODULES, findScreen } from './menu'
 import { Icon } from './Icon'
@@ -102,6 +103,7 @@ export default function App() {
           <div className="topbar-right">
             <span className="company">(주)와이에스엔지니어링 · 설비사업부</span>
             <Bell />
+            <HelpSwitch />
             <span className="user-name"><b>류영식</b> 님</span>
             <button className="logout" onClick={() => window.location.reload()} title="데모 데이터를 처음 상태로 되돌립니다">로그아웃</button>
           </div>
@@ -148,7 +150,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v1.5 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v1.6 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">
@@ -179,5 +181,15 @@ export default function App() {
       </AttachProvider>
       </OpsProvider>
     </PlmProvider>
+  )
+}
+
+/** 상단 "화면 도움말" 스위치 (기본 꺼짐) */
+function HelpSwitch() {
+  const on = useHelp()
+  return (
+    <button className={`help-switch ${on ? 'on' : ''}`} onClick={() => setHelp(!on)} title={on ? '화면 설명과 안내를 숨깁니다' : '신규 사용자·교육용: 화면 설명과 안내를 모두 펼칩니다'}>
+      <span className="hs-track"><span className="hs-knob" /></span>화면 도움말
+    </button>
   )
 }

@@ -5,7 +5,7 @@ import { ETA_REASONS, ME, SUPPLIERS, TODAY, dateAdd, dateDiff, fmt, lineEta, poA
 import { ApprovalBadge, LINES, LinePicker } from './BomEditor'
 import { orderedQty, usePlm } from './store'
 import { useEta } from '../ops/eta'
-import { Badge, DrawIcons, Field, Modal, PageHead } from './ui'
+import { Badge, DrawIcons, Field, GuideBanner, Modal, PageHead } from './ui'
 
 const SUP_NAMES = SUPPLIERS.map((x) => x.name)
 
@@ -41,7 +41,7 @@ export function PurchaseBom() {
         </div>
         <div className="stat-row compact"><div className="stat"><span>품목</span><b>{rows.length}</b></div><div className={`stat ${empty ? 'bad' : ''}`}><span>업체 미정</span><b>{empty}</b></div></div>
       </div>
-      {units.length > released.length && <div className="banner info">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</div>}
+      {units.length > released.length && <GuideBanner id="mbom-unreleased">배포 전 Unit {units.length - released.length}개({units.filter((u) => !released.includes(u)).map((u) => u.name).join(', ')})는 구매 BOM에 나오지 않습니다. 설계에서 배포하면 자동으로 들어옵니다.</GuideBanner>}
       <GridBar name="구매 BOM" />
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
