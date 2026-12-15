@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Icon } from '../Icon'
-import { DESIGNERS, SUPPLIERS, fmt, unitKey } from './model'
+import { DESIGNERS, QC_STAFF, SUPPLIERS, fmt, inspQty, unitKey, type InspType, type PriceInfo } from './model'
+import { GridBar, InspBadge, Kpi, useChecks } from '../ops/ui'
+
+const INSP: InspType[] = ['전수', '샘플', '무검사']
 import { usePlm } from './store'
 import { Badge, Field, Modal, PageHead } from './ui'
 
@@ -64,19 +67,54 @@ export function ProjectUnits() {
 }
 
 export function PriceMaster() {
-  const { s } = usePlm()
+  const { s, setPrices, toast } = usePlm()
   const [q, setQ] = useState('')
-  const rows = s.prices.filter((p) => !q || (p.partNo + p.supplier).toLowerCase().includes(q.toLowerCase()))
+  const [it, setIt] = useState<'' | InspType>('')
+  const [who, setWho] = useState('')
+  const [edit, setEdit] = useState<{ keys: string[]; v: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin' | 'qc'> } | null>(null)
+  const name = (pn: string) => s.bom.find((l) => l.partNo === pn)?.name ?? ''
+  const rows = s.prices.filter((p) => (!q || (p.partNo + p.supplier + name(p.partNo)).toLowerCase().includes(q.toLowerCase())) && (!it || p.insp === it) && (!who || p.qc === who))
+  const chk = useChecks(rows.map((p) => p.partNo))
+  const open = (keys: string[]) => { const p = s.prices.find((x) => x.partNo === keys[0])!; setEdit({ keys, v: { insp: p.insp, sampleRate: p.sampleRate || 10, sampleMin: p.sampleMin || 2, qc: p.qc === '-' ? QC_STAFF[0] : p.qc } }) }
+  const save = () => {
+    if (!edit) return
+    const v = edit.v.insp === '무검사' ? { insp: edit.v.insp, sampleRate: 0, sampleMin: 0, qc: '-' } : edit.v.insp === '전수' ? { ...edit.v, sampleRate: 0, sampleMin: 0 } : edit.v
+    setPrices(edit.keys, v); toast(`${edit.keys.length}개 품목의 검사 기준을 저장했습니다. 다음 입고부터 적용됩니다.`); setEdit(null); chk.clear()
+  }
   return (
     <div className="screen">
-      <PageHead crumb="구매" title="품목·단가 마스터" desc="품목별 주 구매처와 단가, 리드타임입니다. 구매 BOM의 업체·단가 자동 채움과 발주 생성의 업체별 분할이 이 마스터를 씁니다 (SAP 정보 레코드·소스 리스트 방식)." />
-      <div className="search-panel"><div className="search-fields"><Field label="품번/공급업체"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색어" /></Field></div></div>
+      <PageHead crumb="구매" title="품목·단가 마스터" desc="품목별 주 구매처·단가·리드타임과 수입검사 기준(전수/샘플/무검사, 품질담당자)입니다. 입고 등록 시 이 기준으로 검사 대상과 담당자가 자동으로 정해지고, 무검사 품목은 바로 재고에 들어갑니다." />
+      <div className="search-panel"><div className="search-fields">
+        <Field label="품번/품명/업체"><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="검색어" /></Field>
+        <Field label="검사구분"><select value={it} onChange={(e) => setIt(e.target.value as '' | InspType)}><option value="">전체</option>{INSP.map((x) => <option key={x}>{x}</option>)}</select></Field>
+        <Field label="품질담당"><select value={who} onChange={(e) => setWho(e.target.value)}><option value="">전체</option>{[...QC_STAFF, '-'].map((x) => <option key={x} value={x}>{x === '-' ? '없음(무검사)' : x}</option>)}</select></Field>
+      </div><div className="stat-row compact">{INSP.map((x) => <Kpi key={x} label={x} value={s.prices.filter((p) => p.insp === x).length} onClick={() => setIt(it === x ? '' : x)} />)}</div></div>
+      <GridBar name="품목단가마스터" total={rows.length} picked={chk.picked.length}>
+        <button className="btn" disabled={!chk.picked.length} onClick={() => open(chk.picked)}>선택 품목 검사 기준 일괄 지정</button>
+      </GridBar>
       <div className="content-card"><div className="tbl-wrap">
         <table className="tbl">
-          <thead><tr><th>품번</th><th>품명</th><th>주 구매처</th><th className="r">단가</th><th className="r">리드타임(일)</th></tr></thead>
-          <tbody>{rows.map((p) => <tr key={p.partNo}><td>{p.partNo}</td><td>{s.bom.find((l) => l.partNo === p.partNo)?.name}</td><td>{p.supplier}</td><td className="r">{fmt(p.price)}</td><td className="r">{p.leadDays}</td></tr>)}</tbody>
+          <thead><tr>{chk.head}<th>품번</th><th>품명</th><th>주 구매처</th><th className="r">단가</th><th className="r">리드타임(일)</th><th className="c">검사구분</th><th>샘플 기준</th><th>품질담당자</th><th /></tr></thead>
+          <tbody>{rows.map((p) => (
+            <tr key={p.partNo} className={`click ${chk.has(p.partNo) ? 'checked' : ''}`} onClick={() => open([p.partNo])}>
+              {chk.cell(p.partNo)}<td>{p.partNo}</td><td>{name(p.partNo)}</td><td>{p.supplier}</td><td className="r">{fmt(p.price)}</td><td className="r">{p.leadDays}</td>
+              <td className="c"><InspBadge p={p} /></td><td>{p.insp === '샘플' ? `${p.sampleRate}% · 최소 ${p.sampleMin}개` : ''}</td><td>{p.qc}</td><td><button className="btn sm">수정</button></td>
+            </tr>))}</tbody>
         </table>
       </div></div>
+      {edit && (
+        <Modal title={edit.keys.length > 1 ? `검사 기준 일괄 수정 (${edit.keys.length}품목)` : `${edit.keys[0]} 검사 기준 수정`} onClose={() => setEdit(null)} foot={<><button className="btn" onClick={() => setEdit(null)}>취소</button><button className="btn primary" onClick={save}>저장</button></>}>
+          {edit.keys.length === 1 && <div className="muted">{name(edit.keys[0])} · {s.prices.find((x) => x.partNo === edit.keys[0])?.supplier}</div>}
+          <div className="form-grid mt">
+            <Field label="검사구분" wide><div className="seg">{INSP.map((x) => <button key={x} type="button" className={edit.v.insp === x ? 'on' : ''} onClick={() => setEdit({ ...edit, v: { ...edit.v, insp: x } })}>{x}</button>)}</div></Field>
+            {edit.v.insp === '샘플' && <>
+              <Field label="샘플 비율 (%)"><input type="number" min={1} max={100} value={edit.v.sampleRate} onChange={(e) => setEdit({ ...edit, v: { ...edit.v, sampleRate: Number(e.target.value) } })} /></Field>
+              <Field label="최소 수량 (개)"><input type="number" min={1} value={edit.v.sampleMin} onChange={(e) => setEdit({ ...edit, v: { ...edit.v, sampleMin: Number(e.target.value) } })} /></Field></>}
+            {edit.v.insp !== '무검사' && <Field label="품질담당자"><select value={edit.v.qc} onChange={(e) => setEdit({ ...edit, v: { ...edit.v, qc: e.target.value } })}>{QC_STAFF.map((x) => <option key={x}>{x}</option>)}</select></Field>}
+          </div>
+          <div className="hint mt">{edit.v.insp === '전수' ? '입고 수량 전부를 검사합니다. 가공품·핵심 부품에 권장합니다.' : edit.v.insp === '샘플' ? `입고 수량의 ${edit.v.sampleRate}%(최소 ${edit.v.sampleMin}개)를 검사합니다. 예: 20개 입고 → ${inspQty({ insp: '샘플', sampleRate: edit.v.sampleRate, sampleMin: edit.v.sampleMin }, 20)}개 검사` : '검사 없이 입고 즉시 재고에 들어갑니다. 볼트·너트 같은 표준품에 권장합니다.'}</div>
+        </Modal>
+      )}
     </div>
   )
 }

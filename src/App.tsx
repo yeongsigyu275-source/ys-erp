@@ -4,15 +4,52 @@ import { Icon } from './Icon'
 import ScreenView from './ScreenView'
 import { PlmProvider, usePlm } from './plm/store'
 import DrawingViewerModal from './plm/DrawingViewer'
-import { OpsProvider } from './ops/store'
+import { OpsProvider, useOps } from './ops/store'
 import { AttachProvider } from './attach/store'
 import './ops/ops.css'
 import './theme-a.css'
 
 function Bell() {
   const { s, go } = usePlm()
-  const n = s.approvals.filter((a) => a.status === '진행중').length
-  return <button className="icon-btn light" title={`결재 대기 ${n}건`} onClick={() => go('approval')}><Icon name="bell" />{n > 0 && <i className="dot-n">{n}</i>}</button>
+  const { o, readNotice } = useOps()
+  const [open, setOpen] = useState(false)
+  const [tab, setTab] = useState<'n' | 'a'>('n')
+  const aps = s.approvals.filter((a) => a.status === '진행중')
+  const unread = o.notices.filter((n) => !n.read).length
+  const n = unread + aps.length
+  return (
+    <div className="bell-wrap">
+      <button className="icon-btn light" title={`알림 ${unread}건 · 결재 대기 ${aps.length}건`} onClick={() => setOpen(!open)}><Icon name="bell" />{n > 0 && <i className="dot-n">{n}</i>}</button>
+      {open && <>
+        <div className="bell-back" onClick={() => setOpen(false)} />
+        <div className="bell-panel">
+          <div className="bell-tabs">
+            <button className={tab === 'n' ? 'on' : ''} onClick={() => setTab('n')}>알림 {unread > 0 && <em>{unread}</em>}</button>
+            <button className={tab === 'a' ? 'on' : ''} onClick={() => setTab('a')}>결재 대기 {aps.length > 0 && <em>{aps.length}</em>}</button>
+            {tab === 'n' && unread > 0 && <button className="all" onClick={() => readNotice()}>모두 읽음</button>}
+          </div>
+          <div className="bell-list">
+            {tab === 'n' ? o.notices.map((x) => (
+              <div key={x.id} className={`bell-item ${x.read ? '' : 'new'}`} onClick={() => { readNotice(x.id); setOpen(false); go(x.screen, x.param) }}>
+                <div className="bi-top"><span className={`bk k-${x.kind}`}>{x.kind}</span><b>{x.title}</b><span className="at">{x.at}</span></div>
+                <div className="bi-body">{x.body}</div>
+                <div className="bi-to">받는 사람 <b>{x.to}</b> · 화면 알림 <span className="ch">메일·알림톡은 백엔드 연결 후</span></div>
+              </div>
+            )) : aps.map((a) => (
+              <div key={a.no} className="bell-item" onClick={() => { setOpen(false); go('approval', a.no) }}>
+                <div className="bi-top"><span className="bk k-결재">{a.kind}</span><b>{a.no}</b><span className="at">{a.date}</span></div>
+                <div className="bi-body">{a.title}</div>
+                <div className="bi-to">기안 {a.drafter} · 현재 {a.steps.find((x) => x.state === '대기')?.name ?? '-'}</div>
+              </div>
+            ))}
+            {tab === 'n' && !o.notices.length && <div className="muted pad c">알림이 없습니다.</div>}
+            {tab === 'a' && !aps.length && <div className="muted pad c">결재 대기 문서가 없습니다.</div>}
+          </div>
+          <div className="bell-foot">데모에서는 모든 사용자의 알림을 함께 보여 줍니다. 실제로는 로그인한 사람에게 온 알림만 보입니다.</div>
+        </div>
+      </>}
+    </div>
+  )
 }
 
 export default function App() {
@@ -109,7 +146,7 @@ export default function App() {
                 </div>
               )}
             </div>
-            <div className="sidebar-foot">v0.6 동작 데모 (A안) · 브라우저 메모리 저장</div>
+            <div className="sidebar-foot">v0.7 동작 데모 (A안) · 브라우저 메모리 저장</div>
           </aside>
 
           <main className="main">

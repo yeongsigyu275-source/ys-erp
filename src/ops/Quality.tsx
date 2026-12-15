@@ -7,11 +7,11 @@ import { INSPECTORS, type Fat, type FatResult, type Ncr } from './model'
 import { useOps } from './store'
 import { AttachCell, AttachCount, AttachPanel } from '../attach/ui'
 import { useAttach } from '../attach/store'
-import { Empty, GridBar, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
+import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 수입검사: 입고분 합격/불합격 판정 → 합격분만 재고 반영, 불량은 부적합(NCR) 자동 등록 */
 export function IqcScreen() {
-  const { focus, go, toast } = usePlm()
+  const { s, focus, go, toast } = usePlm()
   const { o, inspect } = useOps()
   const [tab, setTab] = useState<'wait' | 'all'>('wait')
   const [cur, setCur] = useState<string | undefined>(focus.iqc)
@@ -40,6 +40,7 @@ export function IqcScreen() {
               <div className="li-top"><b>{x.no}<AttachCount entity="iqc" refId={x.no} /></b><Badge v={x.status} /></div>
               <div className="li-title">{x.supplier}</div>
               <div className="muted small">{x.poNo} · {x.projectNo}{x.unitCode ? `-${x.unitCode}` : ''} · {x.date}</div>
+              {x.status === '검사대기' && <div className="muted small">담당 <b>{x.assignee ?? '-'}</b> · 기한 {x.dueAt}{x.dueAt && x.dueAt < TODAY && <> <Badge v="기한 초과" /></>}</div>}
             </div>
           ))}
           {!list.length && <Empty>검사 대기 건이 없습니다. <span className="link" onClick={() => go('receive')}>입고 처리</span>에서 입고를 등록하세요.</Empty>}
@@ -48,14 +49,18 @@ export function IqcScreen() {
           <div className="content-card scroll"><div className="pad">
             <div className="row-end"><h2 className="doc-title">{r.no} · {r.supplier} <Badge v={r.status} /></h2>
               {pending && <div className="actions"><button className="btn" onClick={() => judge(false)}>판정 저장 (불량 반영)</button><button className="btn primary" onClick={() => judge(true)}><Icon name="check" />전량 합격</button></div>}</div>
-            <div className="muted">발주 <Jump to="polist" param={r.poNo}>{r.poNo}</Jump> · 입고일 {r.date}{r.inspectedAt ? ` · 검사 ${r.inspector} ${r.inspectedAt}` : ''}</div>
+            <div className="muted">발주 <Jump to="polist" param={r.poNo}>{r.poNo}</Jump> · 입고일 {r.date}{r.assignee ? ` · 품질담당 ${r.assignee}` : ''}{pending && r.dueAt ? ` · 검사 기한 ${r.dueAt}` : ''}{r.inspectedAt && r.status !== '무검사입고' ? ` · 검사 ${r.inspector} ${r.inspectedAt}` : ''} {pending && r.dueAt && r.dueAt < TODAY && <Badge v="기한 초과" />}</div>
+            {r.status === '무검사입고' && <div className="banner info mt">품목 마스터에서 무검사로 지정된 품목이라 검사 없이 {r.date}에 재고로 입고했습니다.</div>}
             <table className="tbl mt">
-              <thead><tr><th>품번</th><th>도면</th><th>품명</th><th className="c">조달</th><th className="r">입고</th><th className="r">불량</th><th className="r">합격</th></tr></thead>
+              <thead><tr><th>품번</th><th>도면</th><th>품명</th><th className="c">조달</th><th className="c">검사구분</th><th className="r">입고</th><th className="r">검사 수량</th><th className="r">불량</th><th className="r">합격</th></tr></thead>
               <tbody>{r.lines.map((l) => {
-                const d = pending ? def[l.partNo] ?? 0 : l.defect
+                const free = l.insp === '무검사'
+                const d = pending && !free ? def[l.partNo] ?? 0 : l.defect
+                const pi = s.prices.find((x) => x.partNo === l.partNo)
                 return (
-                  <tr key={l.partNo}><td>{l.partNo}</td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td className="c"><span className={`proc p-${l.proc}`}>{l.proc}</span></td><td className="r">{l.qty}</td>
-                    <td className={`r ${d ? 'bad' : ''}`}>{pending ? <input className="cell-in r" style={{ width: 50 }} value={d} onChange={(e) => setDef({ ...def, [l.partNo]: Math.min(l.qty, num(e.target.value)) })} /> : d}</td><td className="r">{l.qty - d}</td></tr>)
+                  <tr key={l.partNo} className={free ? 'done' : ''}><td>{l.partNo}</td><td>{l.proc === '가공' && <DrawIcons partNo={l.partNo} />}</td><td>{l.name}</td><td className="c"><span className={`proc p-${l.proc}`}>{l.proc}</span></td>
+                    <td className="c"><InspBadge p={l.insp ? { insp: l.insp, sampleRate: pi?.sampleRate ?? 10, sampleMin: pi?.sampleMin ?? 2 } : pi} /></td><td className="r">{l.qty}</td><td className="r">{free ? '-' : l.checkQty ?? l.qty}</td>
+                    <td className={`r ${d ? 'bad' : ''}`}>{free ? '-' : pending ? <input className="cell-in r" style={{ width: 50 }} value={d} onChange={(e) => setDef({ ...def, [l.partNo]: Math.min(l.qty, num(e.target.value)) })} /> : d}</td><td className="r">{l.qty - d}</td></tr>)
               })}</tbody>
             </table>
             {pending ? <div className="form-grid mt"><Field label="검사 소견 (불량 시 NCR 내용)" wide><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 탭 위치 치수 불량 +0.4mm" /></Field></div> : r.note && <div className="opinion mt"><b>소견</b> {r.note}</div>}

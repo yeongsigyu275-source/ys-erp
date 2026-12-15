@@ -10,6 +10,7 @@ export interface OpsState {
   budgets: O.Budget[]
   invoices: O.Invoice[]
   receipts: O.Receipt[]
+  notices: O.Notice[]
   moves: O.Move[]
   wos: O.WorkOrder[]
   logs: O.WorkLog[]
@@ -24,10 +25,10 @@ export interface OpsState {
 }
 
 const initial = (): OpsState => ({
-  customers: O.CUSTOMERS, quotes: O.QUOTES, orders: O.ORDERS, budgets: O.BUDGETS, invoices: O.INVOICES, receipts: O.RECEIPTS, moves: O.MOVES,
+  customers: O.CUSTOMERS, quotes: O.QUOTES, orders: O.ORDERS, budgets: O.BUDGETS, invoices: O.INVOICES, receipts: O.RECEIPTS, notices: O.NOTICES, moves: O.MOVES,
   wos: O.WORK_ORDERS, logs: O.WORK_LOGS, fats: O.FATS, ncrs: O.NCRS, shipments: O.SHIPMENTS, installs: O.INSTALLS, as: O.AS_TICKETS,
   expenses: O.EXPENSES, schedules: O.SCHEDULES,
-  seq: { qt: 20, so: 6, gr: O.RECEIPTS.length, log: O.WORK_LOGS.length, ncr: 22, sh: 2, as: 3, exp: O.EXPENSES.length },
+  seq: { qt: 20, so: 6, gr: O.RECEIPTS.length, log: O.WORK_LOGS.length, ncr: 22, sh: 2, as: 3, exp: O.EXPENSES.length, ntc: O.NOTICES.length },
 })
 
 export interface ConfirmInput { quoteNo: string; projectNo: string; name: string; due: string; pm: string; units: { name: string; designer: string }[] }
@@ -41,7 +42,8 @@ interface OpsApi {
   confirmOrder: (input: ConfirmInput) => string
   issueInvoice: (no: string) => void
   collect: (no: string) => void
-  receive: (poNo: string, lines: O.RcvLine[], note: string) => string
+  receive: (poNo: string, lines: O.RcvLine[], note: string, assignee: string) => string
+  readNotice: (id?: number) => void
   inspect: (grNo: string, defects: Record<string, number>, note: string) => void
   createWo: (projectNo: string, unitCode: string, team: string, start: string, due: string) => string
   issue: (woNo: string, qty: Record<string, number>) => void
@@ -127,27 +129,36 @@ export function OpsProvider({ children }: { children: ReactNode }) {
     },
     issueInvoice: (no) => mutate((d) => { d.invoices = d.invoices.map((x) => (x.no === no ? { ...x, status: '발행', issueDate: M.TODAY } : x)) }),
     collect: (no) => mutate((d) => { d.invoices = d.invoices.map((x) => (x.no === no ? { ...x, status: '수금완료', collectedAt: M.TODAY, issueDate: x.issueDate ?? M.TODAY } : x)) }),
-    receive: (poNo, lines, note) => {
+    receive: (poNo, lines, note, assignee) => {
       let no = ''
       const po = plmRef.current.s.orders.find((x) => x.no === poNo)!
       mutate((d) => {
         no = `GR-${yymm()}-${p4(next(d, 'gr'))}`
-        d.receipts = [{ no, date: M.TODAY, poNo, supplier: po.supplier, projectNo: po.projectNo, unitCode: po.unitCode, lines, status: '검사대기', note }, ...d.receipts]
+        const free = lines.filter((l) => l.insp === '무검사')
+        const all = free.length === lines.length
+        const due = M.dateAdd(M.TODAY, 2)
+        d.receipts = [{ no, date: M.TODAY, poNo, supplier: po.supplier, projectNo: po.projectNo, unitCode: po.unitCode, lines, status: all ? '무검사입고' : '검사대기', assignee: all ? undefined : assignee, dueAt: all ? undefined : due, inspector: all ? '-' : undefined, inspectedAt: all ? M.TODAY : undefined, note }, ...d.receipts]
+        d.moves = [...free.map((l) => ({ date: M.TODAY, type: '입고' as const, partNo: l.partNo, name: l.name, qty: l.qty, ref: no, projectNo: po.projectNo })), ...d.moves]
+        if (!all) d.notices = [{ id: next(d, 'ntc'), at: M.TODAY, to: assignee, kind: '검사요청', title: `${no} 수입검사 요청`, body: `${po.supplier} · ${po.projectNo}${po.unitCode ? `-${po.unitCode}` : ''} · 검사 ${lines.length - free.length}품목 (기한 ${due})${free.length ? ` · 무검사 ${free.length}품목은 바로 입고` : ''}`, screen: 'iqc', param: no, read: false }, ...d.notices]
       })
+      const free = lines.filter((l) => l.insp === '무검사')
+      if (free.length) plmRef.current.adjustStock(Object.fromEntries(free.map((l) => [l.partNo, l.qty])))
       return no
     },
+    readNotice: (id) => mutate((d) => { d.notices = d.notices.map((n) => (id === undefined || n.id === id ? { ...n, read: true } : n)) }),
     inspect: (grNo, defects, note) => {
       const r = ref.current.receipts.find((x) => x.no === grNo)
       if (!r) return
-      const lines = r.lines.map((l) => ({ ...l, defect: Math.min(l.qty, defects[l.partNo] ?? 0) }))
-      const bad = lines.reduce((a, l) => a + l.defect, 0)
-      const total = lines.reduce((a, l) => a + l.qty, 0)
+      const lines = r.lines.map((l) => ({ ...l, defect: l.insp === '무검사' ? 0 : Math.min(l.qty, defects[l.partNo] ?? 0) }))
+      const checked = lines.filter((l) => l.insp !== '무검사')
+      const bad = checked.reduce((a, l) => a + l.defect, 0)
+      const total = checked.reduce((a, l) => a + l.qty, 0)
       const status: O.RcvStatus = !bad ? '합격' : bad >= total ? '불합격' : '부분합격'
       const delta: Record<string, number> = {}
-      lines.forEach((l) => { if (l.qty - l.defect > 0) delta[l.partNo] = (delta[l.partNo] ?? 0) + l.qty - l.defect })
+      checked.forEach((l) => { if (l.qty - l.defect > 0) delta[l.partNo] = (delta[l.partNo] ?? 0) + l.qty - l.defect })
       mutate((d) => {
-        d.receipts = d.receipts.map((x) => (x.no === grNo ? { ...x, lines, status, inspector: M.ME, inspectedAt: M.TODAY, note: note || x.note } : x))
-        d.moves = [...lines.filter((l) => l.qty - l.defect > 0).map((l) => ({ date: M.TODAY, type: '입고' as const, partNo: l.partNo, name: l.name, qty: l.qty - l.defect, ref: grNo, projectNo: r.projectNo })), ...d.moves]
+        d.receipts = d.receipts.map((x) => (x.no === grNo ? { ...x, lines, status, inspector: x.assignee ?? M.ME, inspectedAt: M.TODAY, note: note || x.note } : x))
+        d.moves = [...checked.filter((l) => l.qty - l.defect > 0).map((l) => ({ date: M.TODAY, type: '입고' as const, partNo: l.partNo, name: l.name, qty: l.qty - l.defect, ref: grNo, projectNo: r.projectNo })), ...d.moves]
         lines.filter((l) => l.defect > 0).forEach((l) => {
           const no = `NCR-26-${p3(next(d, 'ncr'))}`
           d.ncrs = [{ no, date: M.TODAY, source: '수입검사', projectNo: r.projectNo, partNo: l.partNo, name: l.name, qty: l.defect, desc: note || '수입검사 불합격', disposition: '미정', cause: '', action: '', owner: M.ME, status: '등록', ref: grNo }, ...d.ncrs]

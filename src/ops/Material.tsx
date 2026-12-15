@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../Icon'
-import { TODAY, fmt, poAmount, unitQty } from '../plm/model'
+import { QC_LEAD, QC_STAFF, TODAY, dateAdd, fmt, inspQty, poAmount, unitQty } from '../plm/model'
 import { usePlm } from '../plm/store'
 import { Badge, Field, Modal, PageHead } from '../plm/ui'
 import type { MoveType, WorkOrder } from './model'
 import { receivedQty, useOps } from './store'
-import { Empty, GridBar, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
+import { Empty, GridBar, InspBadge, Jump, Kpi, ProjectSelect, num, useChecks } from './ui'
 
 /** 입고 처리: 발주확정 발주서 기준으로 입고 수량을 등록 → 수입검사 대기 */
 export function ReceiveScreen() {
@@ -24,14 +24,22 @@ export function ReceiveScreen() {
   const open = pos.filter((x) => x.rate < 100)
   const sel = pos.find((x) => x.po.no === cur) ?? open[0]
   const lines = sel ? sel.po.lines.map((l) => { const got = receivedQty(o.receipts, sel.po.no, l.partNo); return { ...l, got, left: Math.max(0, l.qty - got) } }) : []
-  const pick = (no: string) => { setCur(no); setQty({}); setNote('') }
+  const [qc, setQc] = useState('')
+  const pick = (no: string) => { setCur(no); setQty({}); setNote(''); setQc('') }
   const val = (partNo: string, left: number) => qty[partNo] ?? left
+  const pinfo = (partNo: string) => s.prices.find((p) => p.partNo === partNo)
+  const thisLines = lines.filter((l) => l.left > 0 && val(l.partNo, l.left) > 0)
+  const needQc = thisLines.filter((l) => (pinfo(l.partNo)?.insp ?? '전수') !== '무검사')
+  // 품목 마스터의 품질담당자 중 가장 많은 사람을 기본값으로 (입고 담당자가 바꿀 수 있음)
+  const autoQc = (() => { const c: Record<string, number> = {}; needQc.forEach((l) => { const q = pinfo(l.partNo)?.qc; if (q && q !== '-') c[q] = (c[q] ?? 0) + 1 }); return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] ?? QC_STAFF[0] })()
+  const assignee = qc || autoQc
   const submit = () => {
     if (!sel) return
-    const rl = lines.map((l) => ({ partNo: l.partNo, name: l.name, proc: l.proc, qty: Math.min(val(l.partNo, l.left), l.left), defect: 0 })).filter((l) => l.qty > 0)
+    const rl = lines.map((l) => { const q = Math.min(val(l.partNo, l.left), l.left); const p = pinfo(l.partNo); return { partNo: l.partNo, name: l.name, proc: l.proc, qty: q, defect: 0, insp: p?.insp ?? '전수' as const, checkQty: inspQty(p, q) } }).filter((l) => l.qty > 0)
     if (!rl.length) { toast('입고할 수량이 없습니다.'); return }
-    const no = receive(sel.po.no, rl, note)
-    toast(`${no} 입고 등록. 수입검사 대기로 넘어갑니다.`); setQty({})
+    const no = receive(sel.po.no, rl, note, assignee)
+    const free = rl.filter((l) => l.insp === '무검사').length
+    toast(free === rl.length ? `${no} 무검사 품목이라 바로 재고에 입고했습니다.` : `${no} 입고 등록. ${assignee}님에게 수입검사 요청 알림을 보냈습니다.${free ? ` 무검사 ${free}품목은 바로 재고 입고.` : ''}`); setQty({}); setQc('')
   }
   return (
     <div className="screen">
@@ -54,13 +62,21 @@ export function ReceiveScreen() {
             <div className="row-end"><h2 className="doc-title">{sel.po.no} · {sel.po.supplier}</h2><div className="actions"><button className="btn primary" onClick={submit}><Icon name="check" />입고 등록</button></div></div>
             <div className="muted">프로젝트 {sel.po.projectNo}{sel.po.unitCode ? `-${sel.po.unitCode}` : ''} · 발주일 {sel.po.date} · 납기 {sel.po.dueDate} · 발주금액 {fmt(poAmount(sel.po))}원 {sel.po.dueDate < TODAY && sel.rate < 100 && <Badge v="납기 지연" />}</div>
             <table className="tbl mt">
-              <thead><tr><th>품번</th><th>품명</th><th>재질/규격</th><th className="c">조달</th><th className="r">발주</th><th className="r">기입고</th><th className="r">잔량</th><th className="r">이번 입고</th></tr></thead>
+              <thead><tr><th>품번</th><th>품명</th><th>재질/규격</th><th className="c">조달</th><th className="r">발주</th><th className="r">기입고</th><th className="r">잔량</th><th className="r">이번 입고</th><th className="c">검사구분</th><th className="r">검사 수량</th><th>품질담당</th></tr></thead>
               <tbody>{lines.map((l) => (
                 <tr key={l.partNo} className={l.left === 0 ? 'done' : ''}>
                   <td>{l.partNo}</td><td>{l.name}</td><td>{l.material !== '-' ? l.material : l.spec}</td><td className="c"><span className={`proc p-${l.proc}`}>{l.proc}</span></td><td className="r">{l.qty}</td><td className="r">{l.got}</td><td className="r">{l.left}</td>
                   <td className="r">{l.left > 0 ? <input className="cell-in r" style={{ width: 60 }} value={val(l.partNo, l.left)} onChange={(e) => setQty({ ...qty, [l.partNo]: Math.min(l.left, num(e.target.value)) })} /> : '완료'}</td>
+                  {(() => { const p = pinfo(l.partNo); const q = l.left > 0 ? Math.min(val(l.partNo, l.left), l.left) : 0; return <><td className="c"><InspBadge p={p} /></td><td className="r">{q ? (p?.insp === '무검사' ? '-' : inspQty(p, q)) : ''}</td><td>{p?.qc ?? '-'}</td></> })()}
                 </tr>))}</tbody>
             </table>
+            <div className="assign mt">
+              <Field label="수입검사 담당자"><select value={assignee} onChange={(e) => setQc(e.target.value)} disabled={!needQc.length}>{QC_STAFF.map((x) => <option key={x}>{x}</option>)}</select></Field>
+              <div className="assign-msg">{!thisLines.length ? '이번 입고 수량이 없습니다.' : !needQc.length ? <>모두 <b>무검사</b> 품목입니다. 등록하면 검사 없이 바로 재고에 들어갑니다.</> : <>
+                검사 대상 <b>{needQc.length}품목</b>은 <b>{assignee}</b>님에게 검사 요청 알림이 갑니다 (기한 {dateAdd(TODAY, 2)}, 넘기면 {assignee === QC_LEAD ? '다시 알림' : `품질팀장 ${QC_LEAD}님에게 재알림`})).
+                {thisLines.length > needQc.length && <> 무검사 <b>{thisLines.length - needQc.length}품목</b>은 바로 재고 입고.</>}
+                {qc && qc !== autoQc && <span className="muted"> · 기본 담당 {autoQc}에서 변경함</span>}</>}</div>
+            </div>
             <div className="form-grid mt"><Field label="입고 메모" wide><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="예: 거래명세서 번호, 포장 상태" /></Field></div>
             <div className="section-title">이 발주의 입고 이력</div>
             <table className="tbl"><thead><tr><th>입고번호</th><th>입고일</th><th className="r">품목</th><th className="r">수량</th><th className="c">수입검사</th></tr></thead>

@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../Icon'
 import { usePlm } from '../plm/store'
+import { inspLabel, type PriceInfo } from '../plm/model'
+import { Badge } from '../plm/ui'
 
 export const Progress = ({ v, w = 90 }: { v: number; w?: number }) => (
   <span className="pct prog" style={{ width: w }}><span className="pct-bar"><i style={{ width: `${Math.min(100, v)}%`, background: v >= 100 ? '#1f9d55' : undefined }} /></span><span>{v}%</span></span>
@@ -64,4 +66,10 @@ export function GridBar({ total, picked, children, name }: { total: number; pick
       <div className="btns">{children}<button className="btn" onClick={excel}><Icon name="download" />엑셀</button></div>
     </div>
   )
+}
+
+/** 품목 마스터의 검사구분 표시 */
+export function InspBadge({ p }: { p?: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'> }) {
+  if (!p) return <Badge v="전수" t="blue" />
+  return <span title={inspLabel(p)}><Badge v={p.insp === '샘플' ? `샘플 ${p.sampleRate}%` : p.insp} t={p.insp === '전수' ? 'blue' : p.insp === '샘플' ? 'amber' : 'gray'} /></span>
 }

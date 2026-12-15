@@ -24,9 +24,11 @@ export interface SalesOrder { no: string; date: string; quoteNo?: string; custom
 export interface Budget { projectNo: string; material: number; labor: number; expense: number }
 export type InvoiceStatus = '청구예정' | '발행' | '수금완료'
 export interface Invoice { no: string; projectNo: string; customer: string; milestone: string; rate: number; amount: number; plannedDate: string; issueDate?: string; status: InvoiceStatus; collectedAt?: string }
-export interface RcvLine { partNo: string; name: string; proc: M.Proc; qty: number; defect: number }
-export type RcvStatus = '검사대기' | '합격' | '부분합격' | '불합격'
-export interface Receipt { no: string; date: string; poNo: string; supplier: string; projectNo: string; unitCode?: string; lines: RcvLine[]; status: RcvStatus; inspector?: string; inspectedAt?: string; note?: string }
+export interface RcvLine { partNo: string; name: string; proc: M.Proc; qty: number; defect: number; insp?: M.InspType; checkQty?: number }
+export type RcvStatus = '검사대기' | '합격' | '부분합격' | '불합격' | '무검사입고'
+export interface Receipt { no: string; date: string; poNo: string; supplier: string; projectNo: string; unitCode?: string; lines: RcvLine[]; status: RcvStatus; assignee?: string; dueAt?: string; inspector?: string; inspectedAt?: string; note?: string }
+/** 화면 내 알림 (운영: 메일·알림톡·그룹웨어로도 발송) */
+export interface Notice { id: number; at: string; to: string; kind: '검사요청' | '검사지연' | '결재'; title: string; body: string; screen: string; param?: string; read: boolean }
 export type MoveType = '입고' | '불출' | '반품' | '조정'
 export interface Move { date: string; type: MoveType; partNo: string; name: string; qty: number; ref: string; projectNo?: string }
 export type WoStatus = '대기' | '자재불출' | '작업중' | '완료'
@@ -108,6 +110,7 @@ export const INVOICES: Invoice[] = []
 
 // ---------- 입고·수입검사 (1251 발주분) ----------
 export const RECEIPTS: Receipt[] = []
+export const NOTICES: Notice[] = []
 export const MOVES: Move[] = []
 /** 시드 입고로 생긴 재고 (plm 재고에 더해짐) */
 export const SEED_STOCK: Record<string, number> = {}
@@ -119,10 +122,16 @@ export const SEED_STOCK: Record<string, number> = {}
     const pending = po.unitCode === '02' && po.supplier === '대성가공'
     const failed = po.unitCode === '02' && po.supplier === '성원금속'
     const date = po.unitCode === '01' ? add(po.date, 10) : add(po.date, 12)
-    const lines: RcvLine[] = po.lines.map((l, i) => ({ partNo: l.partNo, name: l.name, proc: l.proc, qty: l.qty, defect: failed && i === 0 ? Math.min(l.qty, 2) : 0 }))
+    const lines: RcvLine[] = po.lines.map((l, i) => { const pr = M.PRICES.find((x) => x.partNo === l.partNo); return { partNo: l.partNo, name: l.name, proc: l.proc, qty: l.qty, defect: failed && i === 0 ? Math.min(l.qty, 2) : 0, insp: pr?.insp ?? '전수', checkQty: M.inspQty(pr, l.qty) } })
+    const qcs = po.lines.map((l) => M.PRICES.find((x) => x.partNo === l.partNo)?.qc).filter((x): x is string => !!x && x !== '-')
+    const assignee = qcs[0] ?? '임지아'
     const status: RcvStatus = pending ? '검사대기' : failed ? '부분합격' : '합격'
     const no = `GR-${date.slice(2, 4)}${date.slice(5, 7)}-${String(++n).padStart(4, '0')}`
-    RECEIPTS.push({ no, date, poNo: po.no, supplier: po.supplier, projectNo: po.projectNo, unitCode: po.unitCode, lines, status, inspector: pending ? undefined : '임지아', inspectedAt: pending ? undefined : add(date, 1), note: failed ? '탭 위치 치수 불량 (도면 대비 +0.4mm)' : '' })
+    RECEIPTS.push({ no, date, poNo: po.no, supplier: po.supplier, projectNo: po.projectNo, unitCode: po.unitCode, lines, status, assignee, dueAt: add(date, 2), inspector: pending ? undefined : assignee, inspectedAt: pending ? undefined : add(date, 1), note: failed ? '탭 위치 치수 불량 (도면 대비 +0.4mm)' : '' })
+    if (pending) {
+      NOTICES.push({ id: NOTICES.length + 1, at: date, to: assignee, kind: '검사요청', title: `${no} 수입검사 요청`, body: `${po.supplier} · ${po.projectNo}-${po.unitCode} · ${lines.length}품목 (검사 기한 ${add(date, 2)})`, screen: 'iqc', param: no, read: false })
+      if (add(date, 2) < T) NOTICES.push({ id: NOTICES.length + 1, at: add(date, 3), to: M.QC_LEAD, kind: '검사지연', title: `${no} 검사 기한 초과`, body: `담당 ${assignee} · 기한 ${add(date, 2)} 경과, 아직 판정 전입니다.`, screen: 'iqc', param: no, read: false })
+    }
     if (!pending) lines.forEach((l) => {
       const ok = l.qty - l.defect
       if (ok <= 0) return

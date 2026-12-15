@@ -49,7 +49,15 @@ export interface Eco { no: string; date: string; ecrNos: string[]; title: string
 export interface EcnRecipient { target: string; kind: '부서' | '협력사'; state: '미확인' | '확인'; at?: string }
 export interface Ecn { no: string; ecoNo: string; date: string; title: string; recipients: EcnRecipient[] }
 export interface Supplier { name: string; kind: string; manager: string; tel: string; email: string; terms: string }
-export interface PriceInfo { partNo: string; supplier: string; price: number; leadDays: number }
+export type InspType = '전수' | '샘플' | '무검사'
+export interface PriceInfo { partNo: string; supplier: string; price: number; leadDays: number; insp: InspType; sampleRate: number; sampleMin: number; qc: string }
+/** 품질담당자 (수입검사) */
+export const QC_STAFF = ['임지아', '강하은', '박도윤']
+export const QC_LEAD = '박도윤'
+/** 입고 수량에 대한 검사 수량 */
+export const inspQty = (p: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'> | undefined, qty: number) =>
+  !p || p.insp === '전수' ? qty : p.insp === '무검사' ? 0 : Math.min(qty, Math.max(p.sampleMin, Math.ceil(qty * p.sampleRate / 100)))
+export const inspLabel = (p: Pick<PriceInfo, 'insp' | 'sampleRate' | 'sampleMin'>) => (p.insp === '샘플' ? `샘플 ${p.sampleRate}% (최소 ${p.sampleMin})` : p.insp)
 
 export const ME = '류영식'
 export const TODAY = '2026-12-12'
@@ -209,7 +217,9 @@ export const PRICES: PriceInfo[] = []
   BOM.filter((l) => l.proc !== '조립' && l.supplier).forEach((l) => {
     if (seen.has(l.partNo)) return
     seen.add(l.partNo)
-    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10) })
+    const std = l.proc === '구매' && /(볼트|스크류|너트|와셔|핀|키|스페이서|커플링|베어링)/.test(l.name)
+    const insp: InspType = l.proc === '가공' ? '전수' : std ? '무검사' : '샘플'
+    PRICES.push({ partNo: l.partNo, supplier: l.supplier, price: l.price, leadDays: l.proc === '가공' ? int(10, 21) : int(3, 10), insp, sampleRate: insp === '샘플' ? (l.proc === '소재' ? 5 : 10) : 0, sampleMin: insp === '샘플' ? (l.proc === '소재' ? 1 : 2) : 0, qc: l.proc === '가공' ? '임지아' : insp === '무검사' ? '-' : '강하은' })
   })
 }
 

@@ -55,6 +55,7 @@ interface Api {
   saveRevision: (projectNo: string, unitCode: string, lines: BomLine[], items: M.EcoItem[]) => string
   /** 프로젝트 속성 변경 (진행 단계 등) — 영업·생산·출하 화면에서 사용 */
   setProject: (no: string, patch: Partial<M.Project>) => void
+  setPrices: (partNos: string[], patch: Partial<M.PriceInfo>) => void
   /** 재고 증감 (입고 +, 불출 −) */
   adjustStock: (delta: Record<string, number>) => void
 }
@@ -232,6 +233,7 @@ export function PlmProvider({ children, open }: { children: ReactNode; open: (sc
       })
       return no
     },
+    setPrices: (partNos, patch) => mutate((d) => { const set = new Set(partNos); d.prices = d.prices.map((p) => (set.has(p.partNo) ? { ...p, ...patch } : p)) }),
     setProject: (no, patch) => mutate((d) => { d.projects = d.projects.map((p) => (p.no === no ? { ...p, ...patch } : p)) }),
     adjustStock: (delta) => mutate((d) => {
       const st = { ...d.stock }
